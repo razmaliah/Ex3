@@ -22,6 +22,17 @@ Deliverables (ToDo items from the assignment):
 11. Allocation running on ESP32, talking to the PC simulator over WiFi/BLE
 12. Short conclusions / results write-up
 
+## Key files (read before working)
+- `CONTRACT.md` – class JSON contract, approved by the lecturer. **Never modify it**; all components must follow it exactly.
+- `config/elevator-contract.schema.json`, `config/example.config.json` – machine-readable copies from the contract.
+- `docs/00_decisions.md` – team decisions (tech stack, rules the contract leaves open). Keep it updated.
+- `docs/01_problem_definition.md` – formal optimization problem.
+
+## Tech stack (summary, details in docs/00_decisions.md)
+- Python: simulator, request generator, GUI (pygame + matplotlib).
+- C++: allocation algorithm, portable core + PC host (TCP) + ESP32 wrapper (no physical board available).
+- Docs and code in English.
+
 ## Working together (two people, two Claude sessions)
 - Always `git pull` before starting work.
 - Work on a short-lived branch per task (e.g. `feature/request-generator`), not directly on `main`.

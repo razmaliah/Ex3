@@ -1,104 +1,128 @@
 # 1. Optimization Problem Definition
 
+All names and units follow the class contract (`CONTRACT.md`). Team choices that the contract leaves open are in `docs/00_decisions.md`.
+
 ## 1.1 Setting
 
 **Building**
-- Floors $F = \{0, 1, \dots, N-1\}$ (floor 0 = lobby).
-- Elevators (cars) $E = \{1, \dots, M\}$.
+- A set of floors $F \subset \mathbb{Z}$ (`building.floors`). Negative floors are basements, 0 is ground.
+- An optional main entrance floor $L \in F$ (`metadata.lobby_floor`).
+- Elevators (cars) $E = \{e_1, \dots, e_M\}$, $M \ge 1$ (`building.elevators`).
 
-**Physical parameters per car** (values come from the simulation JSON, see step 6)
-| Symbol | Meaning |
-|---|---|
-| $C$ | capacity (max passengers) |
-| $\tau$ | travel time between two adjacent floors (seconds) |
-| $t_{door}$ | time to open + close doors at a stop |
-| $t_{board}$ | time per passenger to enter or exit |
+**Static parameters per car $e$** (each car has its own values)
+| Symbol | Contract key | Meaning |
+|---|---|---|
+| $F_e \subseteq F$ | `floors` | floors where car $e$ stops (a car may skip floors) |
+| $f_e^0 \in F_e$ | `initial_floor` | floor at $t=0$, idle, doors closed |
+| $C_e$ | `max_persons` | max passengers |
+| $K_e$ | `max_weight_kg` | max load in kg |
+| $v_e$ | `max_speed_floors_per_s` | max speed (floors/s) |
+| $a_e$ | `acceleration_floors_per_s2` | acceleration = deceleration (floors/s²) |
+| $t^{open}_e,\ t^{close}_e$ | `door_open_s`, `door_close_s` | door times (s) |
+| $b_e \sim \max(\text{min},\ \mathcal N(\text{mean}, \text{std}^2))$ | `boarding_time_s` | time for one passenger to enter (same for exit), drawn from `seed` |
+
+Average passenger weight is assumed $w = 80$ kg.
 
 **Requests (Destination Dispatch)**
-Every passenger generates exactly one request
-$$r_i = (t_i,\ s_i,\ d_i), \qquad s_i \neq d_i$$
-- $t_i$ – time the destination was entered on the keypad
-- $s_i$ – source floor
-- $d_i$ – destination floor
+Every passenger generates one request (`Request`)
+$$r_i = (t_i,\ s_i,\ d_i), \qquad s_i, d_i \in F,\ \ s_i \neq d_i$$
+- $t_i$ – `time_s`, seconds since simulation start
+- $s_i$ – `src`, $d_i$ – `dst`
 
-A group of $k$ people is $k$ separate requests (same $t, s, d$).
+A group of $k$ people is $k$ separate requests.
 
-## 1.2 Decision variable
+## 1.2 Motion and stop model
+
+Travel between floors uses a trapezoidal speed profile (accelerate to $v_e$, cruise, decelerate).
+Travel time over a distance of $\Delta$ floors, starting and ending at rest:
+
+$$
+\text{travel}_e(\Delta) =
+\begin{cases}
+\dfrac{\Delta}{v_e} + \dfrac{v_e}{a_e} & \text{if } \Delta \ge \dfrac{v_e^2}{a_e} \quad \text{(reaches max speed)}\\[2ex]
+2\sqrt{\dfrac{\Delta}{a_e}} & \text{otherwise}
+\end{cases}
+$$
+
+Time of one stop where $n_{in}$ passengers enter and $n_{out}$ exit:
+
+$$\text{stop}_e = t^{open}_e + \sum_{j=1}^{n_{in}+n_{out}} b_{e,j} + t^{close}_e$$
+
+## 1.3 Decision variable
 
 When request $r_i$ arrives, the system must immediately choose a car:
-$$a_i \in E$$
+$$a_i \in E_i^{ok}$$
 
-The passenger is told which car to take, so the assignment is **final** (no reassignment later).
-The decision is **online**: at time $t_i$ the system knows only requests with $t_j \le t_i$, never future ones.
+where the **eligible cars** are those that serve both floors and are expected to have room for the passenger:
+$$E_i^{ok} = \{\, e \in E \;:\; s_i \in F_e,\ d_i \in F_e,\ \hat n_e(P_i) + 1 \le C_e,\ \hat k_e(P_i) + w \le K_e \,\}$$
 
-## 1.3 State of a car at time $t$
+$\hat n_e(P_i)$ and $\hat k_e(P_i)$ are the estimated number of passengers and load in car $e$ at the moment it would pick up passenger $i$ (estimated from the allocator's internal model, corrected by `ElevatorState.persons` / `load_kg` when reported).
+If no car has room, the allocator picks among cars that serve both floors (the passenger may have to wait for another round).
 
-The allocation decision may use the current state of every car $e$:
-- $p_e(t)$ – current position (may be between floors)
-- $dir_e(t) \in \{\text{UP}, \text{DOWN}, \text{IDLE}\}$
-- $door_e(t) \in \{\text{OPEN}, \text{CLOSED}, \text{MOVING}\}$
-- $Onboard_e(t)$ – passengers in the car (each with a destination)
-- $Waiting_e(t)$ – passengers assigned to $e$ who were not yet picked up
-- $Stops_e(t)$ – ordered list of planned stops
+The assignment is **final** (`Response`), and the decision is **online**: at time $t_i$ only requests with $t_j \le t_i$ are known.
 
-## 1.4 Times measured per passenger
+## 1.4 State known to the allocator
 
-For passenger $i$:
-- $P_i$ – pickup time (boards the car at $s_i$)
-- $A_i$ – arrival time (exits at $d_i$)
+The allocator keeps an internal model of every car $e$, updated by its own decisions and corrected by `ElevatorState` reports:
+- `floor` – current floor (last floor passed while moving)
+- `queue` – ordered list of planned stops (empty = idle)
+- `persons`, `load_kg` – sensor readings, when available
+- the passengers it assigned to $e$: waiting (not picked up yet) and on board
+
+## 1.5 Times measured per passenger
+
+Following the contract's `output.csv` events:
+- $t_i$ – `ASSIGN` time (= request time)
+- $P_i$ – `PICKUP` time: doors open at $s_i$ and the passenger enters
+- $A_i$ – `DROPOFF` time: doors open at $d_i$
 
 $$W_i = P_i - t_i \quad\text{(waiting time)}$$
 $$R_i = A_i - P_i \quad\text{(ride time)}$$
-$$T_i = A_i - t_i = W_i + R_i \quad\text{(total / journey time)}$$
+$$T_i = A_i - t_i = W_i + R_i \quad\text{(total time)}$$
 
-## 1.5 Objective function
+If a passenger could not board a full car and re-requested, $t_i$ is the time of their **first** request.
 
-The assignment defines waiting time as *"the time between calling an elevator and getting to the destination"*,
-i.e. the **total journey time** $T_i$. For $n$ requests in a simulation run:
+## 1.6 Objective function
+
+The assignment defines waiting time as *"the time between calling an elevator and getting to the destination"*, i.e. the total time $T_i$ (`DROPOFF − ASSIGN` in the contract). For $n$ requests in a run:
 
 $$\min_{a_1,\dots,a_n} \ \sum_{i=1}^{n} T_i \;=\; \sum_{i=1}^{n} (A_i - t_i)$$
 
-Equivalent to minimizing the average journey time $\bar T = \frac{1}{n}\sum T_i$.
+Equivalent to minimizing the average total time $\bar T$.
 
-Secondary metrics reported (not optimized directly, but used to detect unfair solutions):
+Secondary metrics (reported, not optimized directly, used to detect unfair solutions):
 - average and max waiting time $\bar W$, $\max W_i$
 - average ride time $\bar R$
 - 95th percentile of $T_i$
-- number of stops per car, distance traveled (energy proxy)
+- number of passengers who found their car full
+- number of stops per car
 
-## 1.6 Constraints
+## 1.7 Constraints
 
-1. **Capacity**: at any time $|Onboard_e(t)| \le C$. A passenger who can't fit keeps waiting for the same car.
-2. **Assignment**: passenger $i$ boards only car $a_i$, and only at $s_i$; exits only at $d_i$.
-3. **Causality**: $P_i \ge t_i$ and $A_i > P_i$.
-4. **Physics**: a car moves one floor per $\tau$ seconds; every stop costs at least $t_{door}$ plus boarding/exiting time.
-5. **Direction rule (collective control)**: a car keeps its direction while it has stops ahead in that direction; it reverses only when none are left. A passenger boards only if the car is going in the passenger's direction (or the car is idle).
-6. **Online**: $a_i$ depends only on information known at time $t_i$.
+1. **Floors**: car $e$ stops only at floors in $F_e$; $a_i$ must serve both $s_i$ and $d_i$ (contract rule 8).
+2. **Capacity**: at all times passengers in $e \le C_e$ and load $\le K_e$. A passenger who doesn't fit stays on the floor and re-requests.
+3. **Assignment**: passenger $i$ boards only car $a_i$, only at $s_i$, and exits only at $d_i$.
+4. **Causality**: $P_i \ge t_i$ and $A_i > P_i$.
+5. **Physics**: travel and stop times follow §1.2.
+6. **Direction rule (collective control)**: a car keeps its direction while it has stops ahead in that direction and reverses only when none are left. A passenger boards only if the car will go towards $d_i$ next (or the car is idle).
+7. **Online**: $a_i$ depends only on information known at time $t_i$.
 
-## 1.7 Why a heuristic is needed
+## 1.8 Why a heuristic is needed
 
 Even the offline version (all requests known in advance) is a hard combinatorial problem (similar to dial-a-ride / vehicle routing).
 In the online case the future is unknown, so the exact optimum cannot be computed when deciding.
-We therefore use an **online decision rule** and evaluate it by simulation, comparing to a simple baseline.
+We therefore use an **online decision rule** and evaluate it by simulation against a simple baseline.
 
-The general form of the rule (detailed in step 5, allocation method):
+General form of the rule (detailed in step 5, allocation method):
 
-$$a_i = \arg\min_{e \in E} \Big[\, \text{Cost}\big(e \text{ with } r_i\big) - \text{Cost}\big(e \text{ without } r_i\big) \Big]$$
+$$a_i = \arg\min_{e \in E_i^{ok}} \Big[\, \text{Cost}\big(e \text{ with } r_i\big) - \text{Cost}\big(e \text{ without } r_i\big) \Big]$$
 
-where $\text{Cost}(e)$ is the estimated sum of remaining journey times of all passengers already assigned to $e$.
-In words: choose the car whose total cost increases the least when the new passenger is added.
-This accounts both for the new passenger's time and for the delay caused to passengers already assigned to that car.
+$\text{Cost}(e)$ is the estimated sum of remaining total times of all passengers assigned to $e$, computed with the motion and stop model of §1.2.
+In words: choose the car whose total cost grows the least when the new passenger is added. This counts both the new passenger's time and the delay caused to passengers already assigned to that car.
 
-## 1.8 Assumptions
+## 1.9 Assumptions
 
-- Passengers always enter the correct destination and board the assigned car (no cancellations, no no-shows).
-- All cars are identical and serve all floors.
-- At time 0 all cars are idle at the lobby (configurable).
-- Travel time is constant per floor (acceleration is ignored, or included in $\tau$).
-- Requests are processed in order of $t_i$; simultaneous requests are processed one by one.
-
-## 1.9 Open points to agree on (with the class)
-
-- Exact JSON parameter names and units (step 6).
-- Whether to include acceleration/deceleration in the physical model.
-- Whether to allow reassignment before pickup (we currently say no).
+- Passengers enter the correct destination and board the assigned car (no cancellations, no no-shows).
+- Average passenger weight is 80 kg.
+- Requests are processed in order of `time_s`; equal times are processed by `request_id` (contract §11).
+- The allocator's estimates (boarding times, load) may differ from reality; `ElevatorState` reports correct them.
