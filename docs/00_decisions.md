@@ -23,6 +23,11 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
   - **ESP32 firmware**: the same core behind a WiFi TCP server (written, compiles, not tested on real hardware).
 - The simulator does not know which of the two it is talking to.
 
+## Protocol and timing (details in docs/02_high_level_design.md)
+- Messages are wrapped as `{"type": ..., "body": <contract object>}`, one JSON per line, lock-step (send, wait for reply).
+- The simulation runs in **simulation time** (not wall clock), with a fixed time step `dt`.
+- The allocator offers two strategies: `NearestCar` (baseline) and `MarginalCost` (our method).
+
 ## Simulation rules not fixed by the contract
 - **When `ElevatorState` is sent**: at every stop of every elevator, and for all elevators right before every `Request`.
 - **Weight capacity**: assume an average passenger weighs **80 kg**. An elevator is a candidate only if it has room for one more passenger by both `max_persons` and `max_weight_kg` (remaining ≥ 80 kg). The allocator estimates the load *at the moment of pickup* from its internal model, not only the current `load_kg`.

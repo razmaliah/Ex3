@@ -27,6 +27,7 @@ Deliverables (ToDo items from the assignment):
 - `config/elevator-contract.schema.json`, `config/example.config.json` – machine-readable copies from the contract.
 - `docs/00_decisions.md` – team decisions (tech stack, rules the contract leaves open). Keep it updated.
 - `docs/01_problem_definition.md` – formal optimization problem.
+- `docs/02_high_level_design.md` – components, protocol, repo layout.
 
 ## Tech stack (summary, details in docs/00_decisions.md)
 - Python: simulator, request generator, GUI (pygame + matplotlib).
