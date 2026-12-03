@@ -486,14 +486,27 @@ Unknown keys in a body are rejected (contract: no extra keys). Messages other th
 
 ## 3.4 Tie-breaking and edge cases in car choice
 
-<!-- TODO(Shirel): decide and fill in. -->
-When two candidate cars have the same score (same distance in `NearestCar`, equal marginal cost within a small
-tolerance in `MarginalCost`), which one wins? Options to consider:
-- first in config order (simplest, deterministic);
-- the car with fewer assigned passengers (spreads load);
-- the car whose estimated pickup time for the new passenger is earlier (better for this passenger).
+When several candidate cars have (almost) the same main score, the choice is made **lexicographically**:
+each criterion is used only if all previous ones are tied.
 
-Also decide the tolerance (e.g. `1e-6` s or `0.5` s) under which two costs count as equal.
+| Order | Criterion | Why |
+|---|---|---|
+| 1 | Main score: marginal cost (`MarginalCost`) or distance (`NearestCar`) | the strategy itself |
+| 2 | Earlier estimated pickup time of the new passenger (`etaPickup`) | directly part of the total time we minimize |
+| 3 | Fewer passengers assigned to the car (waiting + riding) | spreads load, helps future passengers |
+| 4 | Earlier in config order | always decides → deterministic, reproducible runs |
+
+**Tolerance:** `kTieToleranceS = 0.5` s (a starting value; may be tuned in experiments).
+Smaller differences are below the noise of random boarding times and do not matter to a passenger.
+
+**How to apply the tolerance** (avoids the non-transitive "a ≈ b, b ≈ c, but a ≉ c" trap):
+1. compute the main score of every candidate and take the minimum `best`;
+2. keep only candidates with `score ≤ best + kTieToleranceS`;
+3. among them pick the minimum of the tuple `(etaPickup, assignedCount, configIndex)`, compared exactly.
+
+For `NearestCar` the main score is an integer distance, so step 2 keeps only exact ties.
+
+Cars without room (`hasRoom == false`) are considered only if no car has room (§3.3.5); the same rule then applies to them.
 
 ---
 

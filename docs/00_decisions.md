@@ -43,5 +43,8 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
   `links.csv` (`request_id,original_request_id`), never in `output.csv`.
 - **Randomness**: the generator uses `random.Random(seed)`; in the simulator each car has its own stream
   `random.Random(seed * 1000 + car_index)` for boarding times. The allocator uses `boarding_time_s.mean` only.
+- **Tie-breaking between cars** (details in `docs/03_low_level_design.md` §3.4): main score within
+  `0.5` s of the best → earlier pickup of the new passenger → fewer assigned passengers → config order.
+  The 0.5 s tolerance is a starting value and may be tuned.
 - **Request generator parameters**: the contract config describes only the building and seed. Traffic parameters
   (duration, arrival rate, traffic profile) are generator inputs of our own (CLI args / separate file), not added to the contract.
