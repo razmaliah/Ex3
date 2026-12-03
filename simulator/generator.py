@@ -31,6 +31,7 @@ class TrafficParams:
     rate_per_min: float
     profile: TrafficProfile = TrafficProfile.UNIFORM
     lobby_share: float = 0.8         # peak profiles: fraction of trips from/to an entrance
+    parking_share: float = 0.3       # of those entrance trips: fraction using the parking floors
     group_prob: float = 0.0          # chance that an arrival is a group
     max_group_size: int = 4          # group size is uniform in [2, max_group_size]
 
@@ -41,6 +42,8 @@ class TrafficParams:
             raise ValueError("rate_per_min must be > 0")
         if not 0 <= self.lobby_share <= 1:
             raise ValueError("lobby_share must be in [0, 1]")
+        if not 0 <= self.parking_share <= 1:
+            raise ValueError("parking_share must be in [0, 1]")
         if not 0 <= self.group_prob <= 1:
             raise ValueError("group_prob must be in [0, 1]")
         if self.max_group_size < 2:
@@ -62,6 +65,7 @@ class RequestGenerator:
         # Entrances: the lobby and the parking floors below it. People arriving from outside
         # start at one of them and go straight to their floor (no stop at the lobby on the way).
         self._entrances = [f for f in floors if f <= self._lobby]
+        self._parking = [f for f in floors if f < self._lobby]
         # Work floors: everything above the lobby (or all other floors if the lobby is the top).
         self._work_floors = [f for f in floors if f > self._lobby] or \
                             [f for f in floors if f != self._lobby]
@@ -129,14 +133,19 @@ class RequestGenerator:
     def _pick_up_peak(self) -> tuple[int, int]:
         """One morning trip (src, dst). Team decision (Shirel), see docs/00_decisions.md.
 
-        - With probability lobby_share: someone arrives from outside. They start at an entrance
-          (lobby or a parking floor, equally likely) and go to a work floor (all equally likely).
+        - With probability lobby_share: someone arrives from outside and goes to a work floor
+          (all equally likely). They start at a parking floor with probability parking_share
+          (parking floors equally likely; straight up, no stop at the lobby), otherwise at the lobby.
+          A fixed parking_share keeps the lobby share independent of how many parking floors exist.
         - Otherwise: someone already inside moves between two different work floors.
         DOWN_PEAK and LUNCH reuse this method by reversing the trip.
         """
-        if self._rng.random() < self._params.lobby_share:
-            return self._rng.choice(self._entrances), self._rng.choice(self._work_floors)
-        if len(self._work_floors) < 2:               # tiny building: no inter-floor trip possible
-            return self._rng.choice(self._entrances), self._work_floors[0]
+        if self._rng.random() < self._params.lobby_share or len(self._work_floors) < 2:
+            return self._pick_entrance(), self._rng.choice(self._work_floors)
         src, dst = self._rng.sample(self._work_floors, 2)
         return src, dst
+
+    def _pick_entrance(self) -> int:
+        if self._parking and self._rng.random() < self._params.parking_share:
+            return self._rng.choice(self._parking)
+        return self._lobby

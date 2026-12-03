@@ -62,7 +62,7 @@ def test_respects_car_floors(config):
 
 
 @pytest.mark.parametrize("bad", [
-    {"duration_s": 0}, {"rate_per_min": -1}, {"lobby_share": 1.5},
+    {"duration_s": 0}, {"rate_per_min": -1}, {"lobby_share": 1.5}, {"parking_share": 2},
     {"group_prob": -0.1}, {"max_group_size": 1},
 ])
 def test_invalid_params(bad):
@@ -99,9 +99,27 @@ def test_up_peak_starts_mostly_at_entrances(config):
 def test_up_peak_full_share_goes_entrance_to_work_floor(config):
     reqs = _gen(config, profile=TrafficProfile.UP_PEAK, lobby_share=1.0)
     assert all(r.src in ENTRANCES and r.dst in WORK for r in reqs)
-    # parking users go straight up: every entrance is used, roughly equally
-    for f in ENTRANCES:
-        assert sum(r.src == f for r in reqs) / len(reqs) == pytest.approx(1 / 3, abs=0.05)
+
+
+def test_parking_share_splits_lobby_and_parking(config):
+    reqs = _gen(config, profile=TrafficProfile.UP_PEAK, lobby_share=1.0, parking_share=0.3)
+    share = lambda f: sum(r.src == f for r in reqs) / len(reqs)
+    assert share(0) == pytest.approx(0.7, abs=0.05)
+    # the 30% via parking is split equally between -1 and -2, going straight up
+    assert share(-1) == pytest.approx(0.15, abs=0.04)
+    assert share(-2) == pytest.approx(0.15, abs=0.04)
+
+
+def test_zero_parking_share_uses_only_lobby(config):
+    reqs = _gen(config, profile=TrafficProfile.UP_PEAK, lobby_share=1.0, parking_share=0.0)
+    assert all(r.src == 0 for r in reqs)
+
+
+def test_building_without_parking_uses_lobby(config):
+    b = config.building
+    no_parking = dataclasses.replace(config, building=dataclasses.replace(b, floors=tuple(range(0, 21))))
+    reqs = _gen(no_parking, profile=TrafficProfile.UP_PEAK, lobby_share=1.0, parking_share=0.9)
+    assert all(r.src == 0 for r in reqs)
 
 
 def test_up_peak_inside_trips_avoid_entrances(config):
