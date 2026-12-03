@@ -1,0 +1,529 @@
+# 3. Low-Level Design
+
+Detailed classes, public methods and parameters for every component of `docs/02_high_level_design.md`.
+Names and units follow `CONTRACT.md`. Team rules the contract leaves open are in `docs/00_decisions.md`.
+
+Conventions:
+- Python: package `simulator/`, Python 3.11+, type hints, `@dataclass(frozen=True)` for value objects. Private members start with `_`.
+- C++: C++17, namespace `alloc`, headers in `allocator/core/include/alloc/`. No exceptions cross the protocol boundary; errors become `error` messages.
+- Time is always `float`/`double` seconds of **simulation time**. Floors are `int`.
+
+---
+
+## 3.1 Shared behaviour rules (both sides must implement them identically)
+
+The allocator only answers *which car*. The **order of stops** is decided by the car itself, and the allocator must
+predict it to estimate costs. So the simulator (`Car`) and the allocator (`CarModel`) implement the **same** rules:
+
+**R1 – Stop calls.** Each assigned passenger creates two calls on their car:
+- a *pickup call* `(src, dir)` where `dir = sign(dst − src)` (the car stops at `src` for this passenger only when it will continue in `dir`, or is idle there);
+- a *drop-off call* `(dst)` that becomes active when the passenger is on board.
+
+**R2 – Collective control.** A moving car keeps its direction `d` while it has an active call ahead in `d`
+(drop-off ahead, or pickup ahead with any direction). It stops at:
+- every floor with a drop-off call, and
+- every floor with a pickup call whose `dir == d`.
+
+When no call is left ahead, it reverses (if a call exists behind) or becomes idle.
+At the turning point it also serves pickup calls with the opposite direction on that floor.
+
+**R3 – Idle car.** An idle car with a new call moves towards it. An idle car stays where it is (no parking moves, for now).
+
+**R4 – Stop sequence.** At a stop: doors open (`door_open_s`) → passengers exit one by one → passengers enter one by one
+(each takes one `boarding_time_s` draw) → doors close (`door_close_s`) → move.
+`PICKUP` and `DROPOFF` are stamped at the moment the doors are fully open (contract §12).
+
+**R5 – Capacity.** A waiting passenger enters only if after entering `persons ≤ max_persons` and `load ≤ max_weight_kg`
+(80 kg per passenger). Otherwise they stay, and when the car leaves the simulator creates a re-request (see 3.2.6).
+
+**R6 – Order of processing.** Requests with equal `time_s` are processed by `request_id` (contract §11).
+Cars are always iterated in config order.
+
+---
+
+## 3.2 PC side (Python package `simulator/`)
+
+```
+simulator/
+├── __init__.py
+├── __main__.py          CLI: python -m simulator {generate,run,analyze}
+├── config.py            config dataclasses + ConfigLoader
+├── requests_io.py       Request + requests.csv read/write
+├── generator.py         RequestGenerator
+├── motion.py            pure motion math (trapezoidal profile)
+├── car.py               Car, Passenger, CarPhase
+├── events.py            Event, EventKind
+├── simulation.py        Simulation (engine)
+├── allocator_client.py  AllocatorClient + implementations
+├── output.py            OutputWriter
+├── metrics.py           MetricsAnalyzer
+├── charts.py            matplotlib charts
+├── gui.py               pygame live view
+└── tests/
+```
+
+### 3.2.1 `config.py`
+
+```python
+@dataclass(frozen=True)
+class BoardingTime:
+    mean: float
+    std: float
+    min: float
+    def draw(self, rng: random.Random) -> float          # max(min, gauss(mean, std))
+
+@dataclass(frozen=True)
+class ElevatorSpec:
+    id: str
+    floors: tuple[int, ...]          # expanded, sorted ascending
+    initial_floor: int
+    max_weight_kg: float
+    max_persons: int
+    door_open_s: float
+    door_close_s: float
+    max_speed: float                 # max_speed_floors_per_s
+    acceleration: float              # acceleration_floors_per_s2
+    boarding: BoardingTime
+    def serves(self, floor: int) -> bool
+    def travel_time(self, from_floor: int, to_floor: int) -> float   # uses motion.travel_time
+
+@dataclass(frozen=True)
+class BuildingSpec:
+    name: str
+    floors: tuple[int, ...]
+    elevators: tuple[ElevatorSpec, ...]
+    address: str | None = None
+    building_type: str | None = None
+    lobby_floor: int | None = None
+    occupants: int | None = None
+    def elevator(self, elevator_id: str) -> ElevatorSpec
+    def can_serve(self, src: int, dst: int) -> bool       # some car serves both
+
+@dataclass(frozen=True)
+class SimulationConfig:
+    seed: int
+    building: BuildingSpec
+    raw: dict                        # the original JSON, sent unchanged to the allocator
+
+class ConfigError(ValueError): ...
+
+class ConfigLoader:
+    def __init__(self, schema_path: Path = DEFAULT_SCHEMA_PATH)
+    def load(self, path: Path) -> SimulationConfig      # read + validate + build
+    def from_dict(self, data: dict) -> SimulationConfig
+    def validate_schema(self, data: dict) -> None       # jsonschema, raises ConfigError
+    def validate_rules(self, data: dict) -> None        # contract §13 rules 1–5, 7
+def expand_floors(spec: dict | list) -> tuple[int, ...]
+```
+
+Rule §13.6 (`src ≠ dst`, servable) is checked in `requests_io`; rule §13.8 in `AllocatorClient`.
+
+### 3.2.2 `requests_io.py`
+
+```python
+@dataclass(frozen=True, order=True)
+class Request:
+    time_s: float                    # first field → natural sort by (time_s, request_id)
+    request_id: str
+    src: int
+    dst: int
+    def to_message(self) -> dict     # contract Request object (keys in contract order)
+
+HEADER = ["request_id", "time_s", "src", "dst"]
+def read_requests_csv(path: Path, building: BuildingSpec | None = None) -> list[Request]
+def write_requests_csv(path: Path, requests: Iterable[Request]) -> None   # sorts, 2 decimals
+def validate_requests(requests: list[Request], building: BuildingSpec) -> None  # §11 order, §13.6
+```
+
+### 3.2.3 `generator.py`
+
+```python
+class TrafficProfile(Enum):
+    UNIFORM = "uniform"        # random src/dst among all floors
+    UP_PEAK = "up_peak"        # most trips start at lobby (morning)
+    DOWN_PEAK = "down_peak"    # most trips end at lobby (evening)
+    LUNCH = "lunch"            # mix of up and down through lobby
+    MIXED = "mixed"            # day profile: changes over the duration
+
+@dataclass(frozen=True)
+class TrafficParams:
+    duration_s: float
+    rate_per_min: float              # average arrivals (Poisson process)
+    profile: TrafficProfile = TrafficProfile.UNIFORM
+    lobby_share: float = 0.8         # in peak profiles: fraction of trips through the lobby
+    group_prob: float = 0.0          # chance an arrival is a group (k identical requests)
+
+class RequestGenerator:
+    def __init__(self, config: SimulationConfig, params: TrafficParams)
+    def generate(self) -> list[Request]       # sorted, ids R1..Rn, all servable
+    # private: _next_arrival(), _pick_src_dst(t), _is_servable(src, dst)
+```
+
+- RNG: `random.Random(config.seed)`, used only by the generator (the simulator has its own stream, 3.2.6).
+- If `lobby_floor` is missing, peak profiles fall back to the lowest floor ≥ 0.
+- Pairs no car can serve are redrawn (contract §13.6).
+
+### 3.2.4 `motion.py` (pure functions, mirrored in C++ `motion.h`)
+
+```python
+def travel_time(distance: float, v_max: float, accel: float) -> float      # §1.2 of problem definition
+def position_at(t: float, start: float, end: float, v_max: float, accel: float) -> float  # for the GUI
+```
+
+### 3.2.5 `car.py`
+
+```python
+class CarPhase(Enum):
+    IDLE, MOVING, DOORS_OPENING, TRANSFER, DOORS_CLOSING
+
+@dataclass
+class Passenger:
+    request_id: str                  # current request id (changes on re-request)
+    original_id: str                 # first request id (metrics)
+    src: int
+    dst: int
+    request_time: float
+    first_request_time: float
+    weight_kg: float = 80.0
+    pickup_time: float | None = None
+    dropoff_time: float | None = None
+
+class Car:
+    def __init__(self, spec: ElevatorSpec, rng: random.Random)
+    # read-only state
+    id: str; floor: int; position: float; direction: int; phase: CarPhase
+    riders: list[Passenger]; waiting: list[Passenger]
+    persons: int; load_kg: float
+    # commands
+    def assign(self, passenger: Passenger) -> None        # adds pickup call (R1)
+    def step(self, now: float, dt: float) -> list[Event]  # advance by dt, return PICKUP/DROPOFF events
+    # queries
+    def queue(self) -> list[int]                          # planned stop floors in order (R2)
+    def to_state(self, now: float) -> dict                # contract ElevatorState
+    def just_stopped(self) -> bool                        # doors finished opening in the last step
+    def left_behind(self) -> list[Passenger]              # passengers who did not fit, cleared on read
+```
+
+### 3.2.6 `simulation.py`
+
+```python
+@dataclass
+class SimulationResult:
+    passengers: list[Passenger]
+    rerequest_links: dict[str, str]   # new request_id -> original request_id
+    end_time: float
+
+class SimulationObserver(Protocol):
+    def on_tick(self, sim: "Simulation") -> None
+    def on_event(self, event: Event) -> None
+
+class Simulation:
+    def __init__(self, config: SimulationConfig, requests: list[Request],
+                 allocator: AllocatorClient, output: OutputWriter,
+                 dt: float = 0.1, max_time_s: float | None = None,
+                 observer: SimulationObserver | None = None)
+    now: float
+    cars: list[Car]
+    def run(self) -> SimulationResult     # until every passenger is delivered (or max_time_s)
+    def step(self) -> None                # one tick: dispatch due requests → move cars → handle stops
+    def is_done(self) -> bool
+```
+
+One tick (`step`):
+1. For each request with `time_s ≤ now` (in order, R6): send `state` for every car, send `request`,
+   check the answer (car exists, serves `src` and `dst`), `car.assign(...)`, write `ASSIGN`.
+2. `car.step(now, dt)` for every car; write returned events.
+3. For every car that just stopped: send its `state`.
+4. For every passenger left behind by a departing car: create a re-request `"<original_id>-<n>"` (n = 2, 3, …)
+   at `now` and push it to the pending queue; record the link.
+5. `now += dt`.
+
+The simulator RNG is `random.Random(seed)`; each car gets `random.Random(seed * 1000 + car_index)` so that boarding
+draws of one car do not depend on the others.
+
+### 3.2.7 `allocator_client.py`
+
+```python
+class AllocatorError(RuntimeError): ...
+
+class AllocatorClient(ABC):
+    @abstractmethod
+    def configure(self, raw_config: dict) -> None
+    @abstractmethod
+    def report_state(self, state: dict) -> None
+    @abstractmethod
+    def request(self, request: Request) -> str        # returns elevator_id
+    def close(self) -> None
+
+class TcpAllocatorClient(AllocatorClient):
+    def __init__(self, host: str = "127.0.0.1", port: int = 5555, timeout_s: float = 5.0)
+    @classmethod
+    def launch_local(cls, exe_path: Path, port: int, strategy: str) -> "TcpAllocatorClient"
+    # private: _send(type, body) -> dict  (one line out, one line in; raises on "error")
+
+class FirstFitAllocator(AllocatorClient):
+    """In-process fake for tests: first car (config order) that serves src and dst."""
+```
+
+### 3.2.8 `output.py`, `events.py`
+
+```python
+class EventKind(Enum): ASSIGN, PICKUP, DROPOFF
+
+@dataclass(frozen=True)
+class Event:
+    request_id: str; time_s: float; src: int; dst: int
+    elevator_id: str; kind: EventKind; floor: int
+
+class OutputWriter:
+    def __init__(self, path: Path, links_path: Path | None = None)
+    def write(self, event: Event) -> None
+    def write_link(self, new_id: str, original_id: str) -> None   # links file: request_id,original_request_id
+    def close(self) -> None        # also usable as a context manager
+```
+
+`output.csv` rows are written in event-time order; equal times keep the order they were produced.
+
+### 3.2.9 `metrics.py`, `charts.py`
+
+```python
+@dataclass(frozen=True)
+class PassengerTimes:
+    original_id: str; wait: float; ride: float; total: float; rerequests: int
+
+@dataclass(frozen=True)
+class Metrics:
+    n: int; avg_total: float; avg_wait: float; max_wait: float
+    avg_ride: float; p95_total: float; n_full_car: int
+    stops_per_car: dict[str, int]
+
+class MetricsAnalyzer:
+    def __init__(self, output_path: Path, links_path: Path | None = None)
+    def passenger_times(self) -> list[PassengerTimes]
+    def metrics(self) -> Metrics
+    @staticmethod
+    def compare(runs: dict[str, "MetricsAnalyzer"]) -> list[dict]   # one row per run, no pandas
+
+def plot_total_time_hist(runs: dict[str, MetricsAnalyzer], out: Path) -> None
+def plot_comparison_bars(runs: dict[str, MetricsAnalyzer], out: Path) -> None
+```
+
+### 3.2.10 `gui.py`
+
+```python
+class SimulationView(SimulationObserver):
+    def __init__(self, building: BuildingSpec, speed: float = 10.0, fps: int = 30)
+    def on_tick(self, sim: Simulation) -> None   # draws shafts, cars (position, doors, load),
+                                                 # waiting count per floor, clock, running avg total time
+    def on_event(self, event: Event) -> None
+    def close(self) -> None
+```
+
+`speed` = simulation seconds per wall second. Closing the window stops the run cleanly.
+
+### 3.2.11 CLI (`__main__.py`)
+
+```
+python -m simulator generate --config CFG --out requests.csv --duration 3600 --rate 6 --profile up_peak
+python -m simulator run      --config CFG --requests requests.csv --out output.csv
+                             [--allocator 127.0.0.1:5555 | --launch PATH --strategy marginal|nearest]
+                             [--dt 0.1] [--gui] [--speed 10]
+python -m simulator analyze  output.csv [more.csv ...] [--charts results/]
+```
+
+---
+
+## 3.3 Allocator side (C++, `allocator/`)
+
+```
+allocator/
+├── CMakeLists.txt
+├── third_party/ArduinoJson.h
+├── core/
+│   ├── include/alloc/   types.h motion.h car_model.h strategy.h allocator_core.h json_codec.h protocol_handler.h
+│   └── src/             *.cpp
+├── pc_host/main.cpp
+├── esp32/               platformio.ini, src/main.cpp, include/secrets.example.h
+└── tests/               doctest-based unit tests
+```
+
+### 3.3.1 `types.h`
+
+```cpp
+namespace alloc {
+struct BoardingTime { double mean, std, min; };
+
+struct ElevatorSpec {
+    std::string id;
+    std::vector<int> floors;          // expanded, sorted
+    int initialFloor;
+    double maxWeightKg; int maxPersons;
+    double doorOpenS, doorCloseS, maxSpeed, acceleration;
+    BoardingTime boarding;
+    bool serves(int floor) const;
+};
+
+struct BuildingSpec { std::string name; std::vector<int> floors; std::vector<ElevatorSpec> elevators;
+                      std::optional<int> lobbyFloor; };
+struct SimulationConfig { long long seed; BuildingSpec building; };
+
+struct Request  { std::string requestId; double timeS; int src, dst; };
+struct Response { std::string requestId, elevatorId; };
+struct ElevatorState { std::string elevatorId; double timeS; int floor; std::vector<int> queue;
+                       std::optional<int> persons; std::optional<double> loadKg; };
+
+constexpr double kPassengerWeightKg = 80.0;
+}
+```
+
+### 3.3.2 `motion.h`
+
+```cpp
+double travelTime(double distanceFloors, double vMax, double accel);   // same formula as motion.py
+double travelTime(const ElevatorSpec&, int from, int to);
+```
+
+### 3.3.3 `CarModel` – the allocator's picture of one car
+
+```cpp
+enum class PaxStatus { Waiting, Riding };
+struct PlannedPax { std::string requestId; int src, dst; double requestTime; PaxStatus status; };
+
+class CarModel {
+public:
+    explicit CarModel(const ElevatorSpec& spec);
+    const ElevatorSpec& spec() const;
+    int floor() const; int direction() const; double timeS() const;
+    const std::vector<PlannedPax>& passengers() const;
+
+    void applyState(const ElevatorState& s);          // correct the model (see below)
+    void addPassenger(const Request& r);              // after the decision is final
+    CarModel withPassenger(const Request& r) const;   // copy for "what if"
+
+    std::vector<int> plannedStops() const;            // same rules as Python Car.queue() (3.1)
+    double estimateCost(double now) const;            // Σ estimated remaining total time of its passengers
+    double etaPickup(const std::string& requestId, double now) const;
+    int    estimatedPersonsAt(int floor, int dir) const;   // for capacity check (§1.3)
+    double estimatedLoadAt(int floor, int dir) const;
+};
+```
+
+- `estimateCost` walks `plannedStops()` from the current floor and time, adding `travelTime` between stops and
+  `doorOpenS + n·boarding.mean + doorCloseS` at each stop (the allocator uses the **mean**, it cannot know the real draws).
+  For every passenger the estimated total time is `dropoffEta − requestTime`.
+- `applyState` corrections: take `floor`, `timeS` and `persons`/`loadKg` from the report. A passenger whose `dst` is
+  no longer reachable in `queue` after the car passed it is removed (delivered). A waiting passenger whose `src` stop
+  disappeared while the car was there becomes `Riding`, unless `persons` shows the car was full (then they are
+  removed: the simulator will send a re-request).
+
+### 3.3.4 `Strategy`
+
+```cpp
+class Strategy {
+public:
+    virtual ~Strategy() = default;
+    virtual std::string name() const = 0;
+    // candidates: cars that serve src and dst; hasRoom[i] = capacity estimate allows one more
+    virtual std::size_t choose(const Request& r, const std::vector<CarModel>& cars,
+                               const std::vector<std::size_t>& candidates,
+                               const std::vector<bool>& hasRoom, double now) const = 0;
+};
+
+class NearestCarStrategy   : public Strategy { ... };  // min |floor − src|, prefer idle / same direction
+class MarginalCostStrategy : public Strategy { ... };  // min [cost(with r) − cost(without r)]  (§1.8)
+
+std::unique_ptr<Strategy> makeStrategy(const std::string& name);   // "nearest" | "marginal"
+```
+
+### 3.3.5 `AllocatorCore`
+
+```cpp
+class AllocatorCore {
+public:
+    explicit AllocatorCore(std::unique_ptr<Strategy> strategy);
+    void configure(const SimulationConfig& cfg);   // resets all cars to initialFloor, idle
+    void onState(const ElevatorState& s);          // throws ProtocolError on unknown elevator id
+    Response onRequest(const Request& r);          // final; updates the chosen CarModel
+    const std::vector<CarModel>& cars() const;
+private:
+    std::vector<std::size_t> candidates(const Request& r) const;   // serve src and dst (§13.8)
+    std::vector<bool> roomFlags(const Request& r, const std::vector<std::size_t>& c) const;
+};
+```
+
+If no car has room, the strategy still chooses among all candidates (problem definition §1.3).
+
+### 3.3.6 `json_codec.h`, `ProtocolHandler`
+
+```cpp
+struct ProtocolError : std::runtime_error { using runtime_error::runtime_error; };
+
+SimulationConfig parseConfig(JsonObjectConst body);
+Request          parseRequest(JsonObjectConst body);
+ElevatorState    parseState(JsonObjectConst body);
+std::string      encodeResponse(const Response&);     // {"type":"response","body":{...}}
+std::string      encodeAck();                         // {"type":"ack"}
+std::string      encodeError(const std::string& msg); // {"type":"error","body":{"message":...}}
+
+class ProtocolHandler {
+public:
+    explicit ProtocolHandler(AllocatorCore& core);
+    std::string handleLine(const std::string& line);  // never throws; returns one reply line (no '\n')
+};
+```
+
+Unknown keys in a body are rejected (contract: no extra keys). Messages other than `config` before the first `config` → `error`.
+
+### 3.3.7 Hosts
+
+- **`pc_host`**: `allocator_host --port 5555 --strategy marginal`. Single TCP client at a time, reads lines, replies.
+  Winsock on Windows, BSD sockets elsewhere (small `#ifdef` wrapper `socket_io.h`).
+- **`esp32`**: `setup()` connects to WiFi (credentials in `include/secrets.h`, git-ignored; `secrets.example.h` committed),
+  starts `WiFiServer(5555)`; `loop()` reads `\n`-terminated lines into `ProtocolHandler`. Strategy fixed at compile time.
+  `JsonDocument` capacity sized for the largest expected config (checked on PC in a test).
+
+---
+
+## 3.4 Tie-breaking and edge cases in car choice
+
+<!-- TODO(Shirel): decide and fill in. -->
+When two candidate cars have the same score (same distance in `NearestCar`, equal marginal cost within a small
+tolerance in `MarginalCost`), which one wins? Options to consider:
+- first in config order (simplest, deterministic);
+- the car with fewer assigned passengers (spreads load);
+- the car whose estimated pickup time for the new passenger is earlier (better for this passenger).
+
+Also decide the tolerance (e.g. `1e-6` s or `0.5` s) under which two costs count as equal.
+
+---
+
+## 3.5 Class diagram (main relations)
+
+```mermaid
+classDiagram
+    direction LR
+    class Simulation { +run() +step() +is_done() }
+    class Car { +assign() +step() +queue() +to_state() }
+    class AllocatorClient { <<abstract>> +configure() +report_state() +request() }
+    class TcpAllocatorClient
+    class FirstFitAllocator
+    class OutputWriter { +write() +write_link() }
+    class SimulationView { +on_tick() +on_event() }
+    Simulation "1" *-- "many" Car
+    Simulation --> AllocatorClient
+    Simulation --> OutputWriter
+    Simulation ..> SimulationView : observer
+    AllocatorClient <|-- TcpAllocatorClient
+    AllocatorClient <|-- FirstFitAllocator
+
+    class ProtocolHandler { +handleLine() }
+    class AllocatorCore { +configure() +onState() +onRequest() }
+    class CarModel { +applyState() +withPassenger() +estimateCost() }
+    class Strategy { <<abstract>> +choose() }
+    ProtocolHandler --> AllocatorCore
+    AllocatorCore "1" *-- "many" CarModel
+    AllocatorCore --> Strategy
+    Strategy <|-- NearestCarStrategy
+    Strategy <|-- MarginalCostStrategy
+    TcpAllocatorClient ..> ProtocolHandler : TCP JSON lines
+```
