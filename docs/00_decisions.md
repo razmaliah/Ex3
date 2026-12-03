@@ -37,3 +37,12 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
   two requests, and our metrics count the passenger's total time from their **first** request.
 - **Request generator parameters**: the contract config describes only the building and seed. Traffic parameters
   (duration, arrival rate, traffic profile) are generator inputs of our own (CLI args / separate file), not added to the contract.
+
+## Request generator traffic model
+- Arrivals: Poisson process (exponential gaps) with `rate_per_min`; a group of k people = k requests with the same time and floors.
+- **Entrances** = the lobby and every floor below it (parking). **Work floors** = every floor above the lobby.
+- **Morning (`up_peak`)**: with probability `lobby_share` a person arrives from outside: starts at an entrance
+  (lobby or parking, equally likely; parking users go straight to their floor, no stop at the lobby) and goes to
+  a work floor (all equally likely). Otherwise a person already inside moves between two different work floors.
+- **Evening (`down_peak`)** = morning trips reversed. **`lunch`** = half morning, half evening trips.
+  **`mixed`** = morning → lunch → evening, one third of the duration each.
