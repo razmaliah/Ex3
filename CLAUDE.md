@@ -28,6 +28,7 @@ Deliverables (ToDo items from the assignment):
 - `docs/00_decisions.md` – team decisions (tech stack, rules the contract leaves open). Keep it updated.
 - `docs/01_problem_definition.md` – formal optimization problem.
 - `docs/02_high_level_design.md` – components, protocol, repo layout.
+- `docs/03_low_level_design.md` – classes, public methods, parameters; shared car behaviour rules (§3.1).
 
 ## Tech stack (summary, details in docs/00_decisions.md)
 - Python: simulator, request generator, GUI (pygame + matplotlib).
