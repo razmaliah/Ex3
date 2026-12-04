@@ -35,8 +35,39 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
   When a car arrives full, the passenger stays and, per the contract, sends a new `Request` (new `request_id`) when that car leaves.
   In `output.csv` the original request then has only an `ASSIGN` row. The simulator keeps its own link between the
   two requests, and our metrics count the passenger's total time from their **first** request.
+- **Stop order is decided by the car, not by the allocator** (collective control, rules R1–R6 in
+  `docs/03_low_level_design.md` §3.1). The Python `Car` and the C++ `CarModel` must implement the same rules,
+  otherwise the allocator's estimates are wrong.
+- **Time step**: `dt = 0.1` s by default (events are stamped on the tick, so times are rounded to `dt`).
+- **Re-request id**: `"<original_id>-<n>"`, n = 2, 3, … (e.g. `R12-2`). Links are saved in a side file
+  `links.csv` (`request_id,original_request_id`), never in `output.csv`.
+- **Sort order of requests** (contract §11, rule R6): by `time_s` as a number, then by `request_id` as a
+  **plain string, character by character** (not by the number inside it). So `R10 < R2` and `R100 < R101 < R99`,
+  and a re-request id sorts like any other string (`R12-2 < R120`, because `-` comes before digits).
+  This order is used for `requests.csv`, for the order the simulator sends requests, and in the allocator.
+  - Python: the natural `str` comparison (`Request` is `order=True` with fields `time_s, request_id`).
+  - C++: `std::string::operator<` / `std::string::compare` (byte-wise). Do **not** use a "natural" or numeric
+    compare, and do not parse the number out of the id. For ASCII ids the two languages give the same order
+    (and UTF-8 byte order equals code-point order, so they agree for any id).
+  - `time_s` is compared after parsing from the 2-decimal text, so equal text means equal time on both sides.
+- **Randomness**: the generator uses `random.Random(seed)`; in the simulator each car has its own stream
+  `random.Random(seed * 1000 + car_index)` for boarding times. The allocator uses `boarding_time_s.mean` only.
+- **Tie-breaking between cars** (details in `docs/03_low_level_design.md` §3.4): main score within
+  `0.5` s of the best → earlier pickup of the new passenger → fewer assigned passengers → config order.
+  The 0.5 s tolerance is a starting value and may be tuned.
 - **Request generator parameters**: the contract config describes only the building and seed. Traffic parameters
   (duration, arrival rate, traffic profile) are generator inputs of our own (CLI args / separate file), not added to the contract.
+
+## Request generator traffic model
+- Arrivals: Poisson process (exponential gaps) with `rate_per_min`; a group of k people = k requests with the same time and floors.
+- **Entrances** = the lobby and every floor below it (parking). **Work floors** = every floor above the lobby.
+- **Morning (`up_peak`)**: with probability `lobby_share` (default 0.8) a person arrives from outside and goes to
+  a work floor (all equally likely). Of those, a fraction `parking_share` (default 0.3) starts at a parking floor
+  (parking floors equally likely; straight up, no stop at the lobby) and the rest start at the lobby.
+  A fixed `parking_share` keeps the lobby dominant no matter how many parking floors the building has.
+  Otherwise a person already inside moves between two different work floors.
+- **Evening (`down_peak`)** = morning trips reversed. **`lunch`** = half morning, half evening trips.
+  **`mixed`** = morning → lunch → evening, one third of the duration each.
 
 ## Testing (details in docs/04_testing_strategy.md)
 - New code comes with its tests; a PR is merged only when all tests pass.
