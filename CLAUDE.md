@@ -34,6 +34,15 @@ Deliverables (ToDo items from the assignment):
 - C++: allocation algorithm, portable core + PC host (TCP) + ESP32 wrapper (no physical board available).
 - Docs and code in English.
 
+## Testing (details in docs/04_testing_strategy.md)
+- Every new module comes with its tests in the same PR; merge only when all tests pass.
+- Python: `pytest`, tests in `simulator/tests/`. Run: `.\.venv\Scripts\python -m pytest`.
+- CI: `.github/workflows/tests.yml` runs the Python tests on every PR. When adding the first C++ code, add a C++ job too.
+- Randomness only through a seeded RNG; no wall-clock time or sleeps in tests; compare floats with a tolerance.
+- Scenario tests with known answers use `boarding_time_s.std = 0` so times are exact.
+- Shared Python ↔ C++ test data goes in `tests/shared/` (motion, stop order, cost); both suites must read it.
+- Any `output.csv` must pass the invariant checker (§4.5) – run it at the end of integration tests and experiments.
+
 ## Working together (two people, two Claude sessions)
 - Always `git pull` before starting work.
 - Work on a short-lived branch per task (e.g. `feature/request-generator`), not directly on `main`.
