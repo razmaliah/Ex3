@@ -5,9 +5,11 @@ import argparse
 import sys
 from pathlib import Path
 
+from simulator.checker import check_run
 from simulator.config import ConfigError, ConfigLoader
+from simulator.events import OutputError, read_links_csv, read_output_csv
 from simulator.generator import RequestGenerator, TrafficParams, TrafficProfile
-from simulator.requests_io import write_requests_csv
+from simulator.requests_io import read_requests_csv, write_requests_csv
 
 
 def _generate(args: argparse.Namespace) -> int:
@@ -25,6 +27,16 @@ def _generate(args: argparse.Namespace) -> int:
     write_requests_csv(args.out, requests)
     print(f"wrote {len(requests)} requests to {args.out}")
     return 0
+
+
+def _check(args: argparse.Namespace) -> int:
+    config = ConfigLoader().load(args.config)
+    requests = read_requests_csv(args.requests, config.building)
+    events = read_output_csv(args.output)
+    links = read_links_csv(args.links) if args.links else {}
+    report = check_run(config, requests, events, links, tolerance_s=args.tolerance)
+    print(report.summary())
+    return 0 if report.ok else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -45,10 +57,18 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--max-group", type=int, default=4)
     g.set_defaults(func=_generate)
 
+    c = sub.add_parser("check", help="check that a run (output.csv) is valid and physically possible")
+    c.add_argument("--config", type=Path, required=True)
+    c.add_argument("--requests", type=Path, required=True)
+    c.add_argument("--output", type=Path, required=True)
+    c.add_argument("--links", type=Path, help="links.csv (re-requests → original request)")
+    c.add_argument("--tolerance", type=float, default=0.1, help="time slack in seconds (default 0.1 = dt)")
+    c.set_defaults(func=_check)
+
     args = parser.parse_args(argv)
     try:
         return args.func(args)
-    except (ConfigError, ValueError) as e:
+    except (ConfigError, OutputError, ValueError) as e:
         print(e, file=sys.stderr)
         return 1
 
