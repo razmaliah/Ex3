@@ -26,7 +26,9 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
 ## Protocol and timing (details in docs/02_high_level_design.md)
 - Messages are wrapped as `{"type": ..., "body": <contract object>}`, one JSON per line, lock-step (send, wait for reply).
 - The simulation runs in **simulation time** (not wall clock), with a fixed time step `dt`.
-- The allocator offers two strategies: `NearestCar` (baseline) and `MarginalCost` (our method).
+- The allocator offers two strategies: `NearestCar` (baseline) and `MarginalCost` (our method),
+  both defined in `docs/05_allocation_method.md`. MarginalCost weighs waiting and riding time equally (α = 1),
+  matching the objective; a different α is only an experiment.
 
 ## Simulation rules not fixed by the contract
 - **When `ElevatorState` is sent**: at every stop of every elevator, and for all elevators right before every `Request`.
