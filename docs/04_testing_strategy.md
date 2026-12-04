@@ -134,7 +134,8 @@ cmake --build allocator/build; ctest --test-dir allocator/build   # C++
 
 Rule: a PR is merged only when all tests pass on the author's machine; new code comes with its tests.
 
-Open decisions (team):
-- [ ] **CI**: run both test suites automatically on every push/PR with GitHub Actions? (recommended: yes)
-- [ ] **Regression tolerance** for 4.8 (proposal: 1 % of the average total time).
-- [ ] **Coverage target** for Python (proposal: 80 % lines, measured with `pytest-cov`, informational only).
+Decisions (starting values, may change if needed):
+- **CI**: GitHub Actions (`.github/workflows/tests.yml`) runs the Python tests on every PR and on pushes to `main`.
+  The C++ job is added together with the first C++ code.
+- **Regression tolerance** for 4.8: 1 % of the average total time.
+- **Coverage target** for Python: 80 % of lines, measured with `pytest-cov` in CI, informational only (does not fail the build).

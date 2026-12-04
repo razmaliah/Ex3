@@ -37,3 +37,9 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
   two requests, and our metrics count the passenger's total time from their **first** request.
 - **Request generator parameters**: the contract config describes only the building and seed. Traffic parameters
   (duration, arrival rate, traffic profile) are generator inputs of our own (CLI args / separate file), not added to the contract.
+
+## Testing (details in docs/04_testing_strategy.md)
+- New code comes with its tests; a PR is merged only when all tests pass.
+- CI with GitHub Actions on every PR and push to `main` (Python now, C++ when it exists).
+- Regression tolerance: 1 % of the average total time. Coverage target: 80 % (informational).
+- These are starting values; change them here if experience shows they don't fit.
