@@ -68,3 +68,9 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
   Otherwise a person already inside moves between two different work floors.
 - **Evening (`down_peak`)** = morning trips reversed. **`lunch`** = half morning, half evening trips.
   **`mixed`** = morning → lunch → evening, one third of the duration each.
+
+## Testing (details in docs/04_testing_strategy.md)
+- New code comes with its tests; a PR is merged only when all tests pass.
+- CI with GitHub Actions on every PR and push to `main` (Python now, C++ when it exists).
+- Regression tolerance: 1 % of the average total time. Coverage target: 80 % (informational).
+- These are starting values; change them here if experience shows they don't fit.
