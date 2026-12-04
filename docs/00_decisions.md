@@ -48,3 +48,14 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
   The 0.5 s tolerance is a starting value and may be tuned.
 - **Request generator parameters**: the contract config describes only the building and seed. Traffic parameters
   (duration, arrival rate, traffic profile) are generator inputs of our own (CLI args / separate file), not added to the contract.
+
+## Request generator traffic model
+- Arrivals: Poisson process (exponential gaps) with `rate_per_min`; a group of k people = k requests with the same time and floors.
+- **Entrances** = the lobby and every floor below it (parking). **Work floors** = every floor above the lobby.
+- **Morning (`up_peak`)**: with probability `lobby_share` (default 0.8) a person arrives from outside and goes to
+  a work floor (all equally likely). Of those, a fraction `parking_share` (default 0.3) starts at a parking floor
+  (parking floors equally likely; straight up, no stop at the lobby) and the rest start at the lobby.
+  A fixed `parking_share` keeps the lobby dominant no matter how many parking floors the building has.
+  Otherwise a person already inside moves between two different work floors.
+- **Evening (`down_peak`)** = morning trips reversed. **`lunch`** = half morning, half evening trips.
+  **`mixed`** = morning → lunch → evening, one third of the duration each.
