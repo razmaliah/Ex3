@@ -36,7 +36,8 @@ At the turning point it also serves pickup calls with the opposite direction on 
 **R5 – Capacity.** A waiting passenger enters only if after entering `persons ≤ max_persons` and `load ≤ max_weight_kg`
 (80 kg per passenger). Otherwise they stay, and when the car leaves the simulator creates a re-request (see 3.2.6).
 
-**R6 – Order of processing.** Requests with equal `time_s` are processed by `request_id` (contract §11).
+**R6 – Order of processing.** Requests with equal `time_s` are processed by `request_id` (contract §11),
+compared as a plain string (`R10 < R2`; see "Sort order of requests" in `docs/00_decisions.md`).
 Cars are always iterated in config order.
 
 ---
@@ -46,13 +47,14 @@ Cars are always iterated in config order.
 ```
 simulator/
 ├── __init__.py
-├── __main__.py          CLI: python -m simulator {generate,run,analyze}
-├── config.py            config dataclasses + ConfigLoader
-├── requests_io.py       Request + requests.csv read/write
-├── generator.py         RequestGenerator
-├── motion.py            pure motion math (trapezoidal profile)
+├── __main__.py          CLI: python -m simulator {generate,check,run,analyze}
+├── config.py            config dataclasses + ConfigLoader                      (implemented)
+├── requests_io.py       Request + requests.csv read/write/validate              (implemented)
+├── generator.py         RequestGenerator                                       (implemented)
+├── motion.py            pure motion math (trapezoidal profile)                 (implemented)
+├── events.py            Event, EventKind + output.csv / links.csv read/write   (implemented)
+├── checker.py           invariant checker for any run (testing strategy §4.5)  (implemented)
 ├── car.py               Car, Passenger, CarPhase
-├── events.py            Event, EventKind
 ├── simulation.py        Simulation (engine)
 ├── allocator_client.py  AllocatorClient + implementations
 ├── output.py            OutputWriter
@@ -124,44 +126,61 @@ Rule §13.6 (`src ≠ dst`, servable) is checked in `requests_io`; rule §13.8 i
 @dataclass(frozen=True, order=True)
 class Request:
     time_s: float                    # first field → natural sort by (time_s, request_id)
-    request_id: str
+    request_id: str                  # compared as a plain string (decisions doc)
     src: int
     dst: int
     def to_message(self) -> dict     # contract Request object (keys in contract order)
 
+class RequestsError(ValueError):     # all problems collected; message shows the first 20
+    errors: list[str]
+
 HEADER = ["request_id", "time_s", "src", "dst"]
-def read_requests_csv(path: Path, building: BuildingSpec | None = None) -> list[Request]
-def write_requests_csv(path: Path, requests: Iterable[Request]) -> None   # sorts, 2 decimals
-def validate_requests(requests: list[Request], building: BuildingSpec) -> None  # §11 order, §13.6
+TIME_DECIMALS = 2
+def read_requests_csv(path: Path | str, building: BuildingSpec | None = None) -> list[Request]
+def write_requests_csv(path: Path | str, requests: Iterable[Request]) -> None   # sorts, 2 decimals
+def validate_requests(requests: list[Request], building: BuildingSpec | None = None) -> None
 ```
+
+`validate_requests` checks: non-empty and unique `request_id`, `time_s ≥ 0`, `src ≠ dst`, sorted by
+`(time_s, request_id)` (contract §11) and, when `building` is given, that some car serves both floors (§13.6).
+`read_requests_csv` also requires the exact header and 4 columns per row.
 
 ### 3.2.3 `generator.py`
 
 ```python
 class TrafficProfile(Enum):
-    UNIFORM = "uniform"        # random src/dst among all floors
-    UP_PEAK = "up_peak"        # most trips start at lobby (morning)
-    DOWN_PEAK = "down_peak"    # most trips end at lobby (evening)
-    LUNCH = "lunch"            # mix of up and down through lobby
-    MIXED = "mixed"            # day profile: changes over the duration
+    UNIFORM = "uniform"        # any floor to any other floor
+    UP_PEAK = "up_peak"        # morning: most trips start at an entrance (lobby / parking)
+    DOWN_PEAK = "down_peak"    # evening: up_peak trips reversed
+    LUNCH = "lunch"            # half up_peak trips, half down_peak trips
+    MIXED = "mixed"            # up_peak → lunch → down_peak, one third of the duration each
 
 @dataclass(frozen=True)
-class TrafficParams:
-    duration_s: float
-    rate_per_min: float              # average arrivals (Poisson process)
+class TrafficParams:               # __post_init__ validates ranges, raises ValueError
+    duration_s: float                # > 0
+    rate_per_min: float              # > 0, average arrivals (Poisson process)
     profile: TrafficProfile = TrafficProfile.UNIFORM
-    lobby_share: float = 0.8         # in peak profiles: fraction of trips through the lobby
-    group_prob: float = 0.0          # chance an arrival is a group (k identical requests)
+    lobby_share: float = 0.8         # [0,1] peak profiles: fraction of trips from/to an entrance
+    parking_share: float = 0.3       # [0,1] of those entrance trips: fraction starting at a parking floor
+    group_prob: float = 0.0          # [0,1] chance that an arrival is a group (k identical requests)
+    max_group_size: int = 4          # >= 2, group size is uniform in [2, max_group_size]
 
 class RequestGenerator:
-    def __init__(self, config: SimulationConfig, params: TrafficParams)
-    def generate(self) -> list[Request]       # sorted, ids R1..Rn, all servable
-    # private: _next_arrival(), _pick_src_dst(t), _is_servable(src, dst)
+    def __init__(self, config: SimulationConfig, params: TrafficParams)   # ValueError if < 2 floors
+    lobby: int                       # property: lobby_floor or the fallback below
+    entrances: list[int]             # property: the lobby and every floor below it (parking)
+    def generate(self) -> list[Request]       # sorted, ids R1..Rn, time_s < duration_s, all servable
+    # private: _draw_servable_trip(t), _profile_at(t), _pick_src_dst(t), _pick_up_peak(), _pick_entrance()
 ```
 
 - RNG: `random.Random(config.seed)`, used only by the generator (the simulator has its own stream, 3.2.6).
-- If `lobby_floor` is missing, peak profiles fall back to the lowest floor ≥ 0.
-- Pairs no car can serve are redrawn (contract §13.6).
+- If `lobby_floor` is missing, the lowest floor ≥ 0 is used (or the lowest floor if all are negative).
+- **Work floors** = every floor above the lobby (if the lobby is the top floor: every other floor).
+- Traffic model (details in `docs/00_decisions.md`): with probability `lobby_share` a trip goes from an entrance
+  to a work floor (from a parking floor with probability `parking_share`, otherwise from the lobby), else between
+  two work floors. `down_peak` / `lunch` reuse this by reversing the trip.
+- Times are rounded to `TIME_DECIMALS`; all members of a group get the same time and floors, consecutive ids.
+- Pairs no car can serve are redrawn, up to 1000 times, then `RuntimeError` (contract §13.6).
 
 ### 3.2.4 `motion.py` (pure functions, mirrored in C++ `motion.h`)
 
@@ -265,16 +284,28 @@ class FirstFitAllocator(AllocatorClient):
     """In-process fake for tests: first car (config order) that serves src and dst."""
 ```
 
-### 3.2.8 `output.py`, `events.py`
+### 3.2.8 `events.py`, `output.py`
 
 ```python
-class EventKind(Enum): ASSIGN, PICKUP, DROPOFF
+# events.py (implemented)
+class EventKind(str, Enum): ASSIGN = "ASSIGN"; PICKUP = "PICKUP"; DROPOFF = "DROPOFF"
 
 @dataclass(frozen=True)
 class Event:
     request_id: str; time_s: float; src: int; dst: int
     elevator_id: str; kind: EventKind; floor: int
+    def to_row(self) -> list[str]                  # output.csv row, time with 2 decimals
 
+class OutputError(ValueError): ...                 # missing file, wrong header, bad row
+
+OUTPUT_HEADER = ["request_id", "time_s", "src", "dst", "elevator_id", "event", "floor"]
+LINKS_HEADER  = ["request_id", "original_request_id"]
+def write_output_csv(path: Path | str, events: list[Event]) -> None
+def read_output_csv(path: Path | str) -> list[Event]
+def write_links_csv(path: Path | str, links: dict[str, str]) -> None   # new id -> original id
+def read_links_csv(path: Path | str) -> dict[str, str]
+
+# output.py (to do): streaming writer used by the simulation
 class OutputWriter:
     def __init__(self, path: Path, links_path: Path | None = None)
     def write(self, event: Event) -> None
@@ -324,12 +355,43 @@ class SimulationView(SimulationObserver):
 ### 3.2.11 CLI (`__main__.py`)
 
 ```
-python -m simulator generate --config CFG --out requests.csv --duration 3600 --rate 6 --profile up_peak
-python -m simulator run      --config CFG --requests requests.csv --out output.csv
+python -m simulator generate --config CFG [--out requests.csv] [--duration 3600] [--rate 6]
+                             [--profile uniform|up_peak|down_peak|lunch|mixed]
+                             [--lobby-share 0.8] [--parking-share 0.3] [--group-prob 0] [--max-group 4]
+python -m simulator check    --config CFG --requests requests.csv --output output.csv
+                             [--links links.csv] [--tolerance 0.1]          # exit code 1 on violations
+python -m simulator run      --config CFG --requests requests.csv --out output.csv          (to do)
                              [--allocator 127.0.0.1:5555 | --launch PATH --strategy marginal|nearest]
                              [--dt 0.1] [--gui] [--speed 10]
-python -m simulator analyze  output.csv [more.csv ...] [--charts results/]
+python -m simulator analyze  output.csv [more.csv ...] [--charts results/]                  (to do)
 ```
+
+`generate` and `check` are implemented. Errors in input files are printed and the exit code is 1.
+
+### 3.2.12 `checker.py` (implemented)
+
+```python
+@dataclass(frozen=True)
+class Violation:
+    rule: int; request_id: str | None; message: str
+
+@dataclass
+class CheckReport:
+    passengers: int
+    violations: list[Violation]
+    ok: bool                                      # property: no violations
+    def rules_broken(self) -> set[int]
+    def summary(self, max_lines: int = 30) -> str
+
+def check_run(config: SimulationConfig, requests: list[Request], events: list[Event],
+              links: dict[str, str] | None = None, tolerance_s: float = 0.1) -> CheckReport
+```
+
+Checks the 7 rules of testing strategy §4.5 on any run: one `ASSIGN` per request; consistent `PICKUP`/`DROPOFF`
+(same car, right floors, right order); the car serves both floors; every passenger delivered exactly once
+(following re-request links); capacity never exceeded (exits before entries at equal times); stops physically
+reachable (`door_close + travel_time + door_open`, minus `tolerance_s` for the time step); rows sorted by time.
+It depends only on contract files, so it can check other teams' outputs too.
 
 ---
 

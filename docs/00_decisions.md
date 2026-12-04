@@ -41,6 +41,15 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
 - **Time step**: `dt = 0.1` s by default (events are stamped on the tick, so times are rounded to `dt`).
 - **Re-request id**: `"<original_id>-<n>"`, n = 2, 3, … (e.g. `R12-2`). Links are saved in a side file
   `links.csv` (`request_id,original_request_id`), never in `output.csv`.
+- **Sort order of requests** (contract §11, rule R6): by `time_s` as a number, then by `request_id` as a
+  **plain string, character by character** (not by the number inside it). So `R10 < R2` and `R100 < R101 < R99`,
+  and a re-request id sorts like any other string (`R12-2 < R120`, because `-` comes before digits).
+  This order is used for `requests.csv`, for the order the simulator sends requests, and in the allocator.
+  - Python: the natural `str` comparison (`Request` is `order=True` with fields `time_s, request_id`).
+  - C++: `std::string::operator<` / `std::string::compare` (byte-wise). Do **not** use a "natural" or numeric
+    compare, and do not parse the number out of the id. For ASCII ids the two languages give the same order
+    (and UTF-8 byte order equals code-point order, so they agree for any id).
+  - `time_s` is compared after parsing from the 2-decimal text, so equal text means equal time on both sides.
 - **Randomness**: the generator uses `random.Random(seed)`; in the simulator each car has its own stream
   `random.Random(seed * 1000 + car_index)` for boarding times. The allocator uses `boarding_time_s.mean` only.
 - **Tie-breaking between cars** (details in `docs/03_low_level_design.md` §3.4): main score within
