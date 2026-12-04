@@ -1,0 +1,140 @@
+# 4. Testing Strategy
+
+How we make sure the system is **correct** (follows the contract and the physics), **consistent**
+(Python simulator and C++ allocator agree), **deterministic** (same input → same output) and
+**good** (our allocation method beats the baseline). Class names refer to `docs/03_low_level_design.md`.
+
+## 4.1 What can go wrong (risks → tests)
+
+| Risk | Example | Caught by |
+|---|---|---|
+| A component breaks the contract | extra key in a message, wrong CSV header, unsorted rows | contract tests (4.3) |
+| Wrong physics / timing | travel time off, PICKUP stamped before doors open | unit tests, scenario tests (4.2, 4.4) |
+| Simulator produces an impossible run | car over capacity, passenger dropped at the wrong floor | invariant checker (4.5) |
+| Python and C++ disagree | different stop order → allocator's estimates are wrong | cross-language tests (4.6) |
+| Simulator ↔ allocator link fails | malformed line, timeout, unknown elevator id | integration tests (4.7) |
+| Results change silently | a refactor changes the average total time | determinism / regression (4.8) |
+| Our method is not actually better | MarginalCost worse than NearestCar | experiments (4.9) |
+
+## 4.2 Unit tests
+
+Every module gets tests in the same PR that adds it. One behaviour per test, small hand-made inputs.
+
+| Side | Tool | Location | Covers |
+|---|---|---|---|
+| Python | `pytest` | `simulator/tests/` | `motion`, `config`, `requests_io`, `generator`, `Car`, `Simulation`, `OutputWriter`, `MetricsAnalyzer` |
+| C++ | `doctest` (single header) via `ctest` | `allocator/tests/` | `motion`, `CarModel` (planned stops, cost, `applyState`), both strategies, tie-breaking (§3.4), JSON codec, `ProtocolHandler` |
+
+Rules:
+- Randomness only through a seeded `random.Random` / fixed seed, never the global RNG.
+- No sleeps and no wall-clock time in tests (simulation time only).
+- Floating point compared with a tolerance (`pytest.approx`, `doctest::Approx`).
+
+## 4.3 Contract conformance
+
+The contract is shared with the whole class, so we check it mechanically, not by eye:
+- **Config**: `ConfigLoader` validates against `config/elevator-contract.schema.json` and the §13 rules (done, step 6).
+- **Messages**: in test runs, every `Request`, `ElevatorState` and `Response` body that crosses the socket is
+  validated against its `$defs` entry in the schema (a debug flag in `TcpAllocatorClient`).
+- **Files**: `requests.csv` and `output.csv` rows are validated against `RequestsCsvRow` / `OutputCsvRow`
+  plus the exact header and sort order.
+- **Negative tests**: files/messages with an extra key, a missing key, a wrong type must be rejected.
+
+## 4.4 Scenario tests (known expected answer)
+
+Small hand-made cases in `tests/scenarios/<name>/` (`config.json`, `requests.csv`, `expected.json`).
+`expected.json` lists the expected car per request and expected PICKUP/DROPOFF times computed by hand
+from the motion formula (with `boarding_time_s.std = 0` so times are exact).
+
+| Scenario | What it checks |
+|---|---|
+| `single_passenger` | one request, one car: exact PICKUP/DROPOFF times |
+| `opposite_directions` | car going up does not pick up a down passenger on the way (R1, R2) |
+| `same_floor_group` | 3 people at once: one stop, boarding times add up (R4) |
+| `full_car` | `max_persons = 1`: second passenger is left behind and re-requests `R2-2` (R5) |
+| `skip_floor_car` | E2 serves only 0 and 10–20: a request 0→5 must go to E1 (§13.8) |
+| `equal_time_requests` | equal `time_s` processed by `request_id` (R6) |
+| `tie_break` | two identical idle cars: config order wins (§3.4) |
+| `basement_parking` | trips from −2 go straight up, no stop at the lobby |
+
+The same scenarios run against **both** strategies; only the expected car may differ.
+
+## 4.5 Invariant checker (any run, any size)
+
+`simulator/checker.py` reads `config.json`, `requests.csv`, `output.csv` (and `links.csv`) and checks rules that
+must hold in **every** run, so it works on long random runs where nobody knows the expected answer:
+
+1. Every request has exactly one `ASSIGN`, at its `time_s`, at `floor = src`.
+2. Every delivered request has `ASSIGN ≤ PICKUP < DROPOFF`, `PICKUP` at `src`, `DROPOFF` at `dst`, all with the same car.
+3. The assigned car serves `src` and `dst`.
+4. Every passenger (following re-request links) is eventually delivered.
+5. Replaying PICKUP/DROPOFF in time order, no car ever exceeds `max_persons` or `max_weight_kg` (80 kg each).
+6. A car is never at two floors at the same time, and two consecutive stops of one car are at least
+   `travel_time + door times` apart.
+7. Rows are sorted by `time_s`.
+
+The checker runs at the end of every integration test and every experiment. It is also a tool for
+other teams' outputs (it only depends on the contract).
+
+## 4.6 Cross-language consistency (Python ↔ C++)
+
+The allocator can only estimate well if `CarModel` (C++) predicts what `Car` (Python) does.
+Shared test data in `tests/shared/`, read by **both** test suites:
+
+- `motion_cases.json`: `(distance, v, a) → expected time`, generated once from `motion.py`.
+  C++ test asserts equal within `1e-9`.
+- `stop_order_cases.json`: car state + assigned passengers → expected `queue()` / `plannedStops()`.
+  Covers R1–R3: direction keeping, reversal, opposite-direction pickups, idle car.
+- `cost_cases.json`: small situations with the expected `estimateCost` (from a hand calculation).
+
+When a shared case fails on one side only, that side has a bug, or the rules in §3.1 are ambiguous
+(then fix the doc first).
+
+## 4.7 Integration tests
+
+| Test | Setup | Checks |
+|---|---|---|
+| Simulator + fake allocator | `FirstFitAllocator` in-process | full run finishes, checker passes |
+| Allocator + fake simulator | Python script sends a fixed list of lines to `allocator_host` | exact reply lines (golden file) |
+| Protocol errors | bad JSON, unknown `type`, extra key, request before config, unknown elevator id | reply is `{"type":"error",...}`, host keeps running |
+| End-to-end | real `allocator_host` (both strategies) + simulator on a 10-minute `up_peak` run | checker passes, metrics sane |
+
+End-to-end tests are skipped automatically (`pytest.mark.skipif`) when the C++ host is not built.
+
+## 4.8 Determinism and regression
+
+- Same `config.json` + `requests.csv` + strategy → **byte-identical** `output.csv`. Tested by running twice.
+- Generator: same seed → identical `requests.csv` (done, step 7).
+- `tests/regression/baseline.json` stores the metrics of a few fixed runs. A test recomputes them and
+  fails if the average total time changes by more than the agreed tolerance (4.11). Intentional changes
+  update the baseline in the same PR, with a sentence explaining why.
+
+## 4.9 Quality experiments (not pass/fail)
+
+Run for the final report (step 12), saved under `results/`:
+- profiles `uniform`, `up_peak`, `down_peak`, `lunch`, `mixed`; rates low / medium / high;
+- at least 5 seeds per setting, report mean ± std;
+- `NearestCar` vs `MarginalCost`: average and p95 total time, max wait, re-requests;
+- sensitivity: tie tolerance (0 / 0.5 / 2 s), `lobby_share`, `parking_share`.
+
+One sanity test is pass/fail: on a medium `up_peak` run, `MarginalCost` average total time must not be
+worse than `NearestCar`. If it is, something is wrong in the cost estimate.
+
+## 4.10 ESP32
+
+No board, so: the firmware must **compile** (`pio run`), and a PC test feeds the largest expected config
+through the same `ProtocolHandler` with the ESP32 `JsonDocument` size, to prove it fits in memory.
+
+## 4.11 Running tests and open decisions
+
+```powershell
+.\.venv\Scripts\python -m pytest                     # Python
+cmake --build allocator/build; ctest --test-dir allocator/build   # C++
+```
+
+Rule: a PR is merged only when all tests pass on the author's machine; new code comes with its tests.
+
+Open decisions (team):
+- [ ] **CI**: run both test suites automatically on every push/PR with GitHub Actions? (recommended: yes)
+- [ ] **Regression tolerance** for 4.8 (proposal: 1 % of the average total time).
+- [ ] **Coverage target** for Python (proposal: 80 % lines, measured with `pytest-cov`, informational only).
