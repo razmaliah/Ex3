@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import os
+import shlex
 import sys
 from pathlib import Path
 
@@ -35,6 +37,43 @@ def _check(args: argparse.Namespace) -> int:
     events = read_output_csv(args.output)
     links = read_links_csv(args.links) if args.links else {}
     report = check_run(config, requests, events, links, tolerance_s=args.tolerance)
+    print(report.summary())
+    return 0 if report.ok else 1
+
+
+def _make_allocator(args: argparse.Namespace):
+    from simulator.allocator_client import FirstFitAllocator, TcpAllocatorClient
+    if args.launch:
+        return TcpAllocatorClient.launch_local(shlex.split(args.launch, posix=(os.name != "nt")),
+                                               port=args.port, strategy=args.strategy)
+    if args.allocator == "first-fit":
+        return FirstFitAllocator()
+    host, _, port = args.allocator.rpartition(":")
+    return TcpAllocatorClient(host or "127.0.0.1", int(port))
+
+
+def _run(args: argparse.Namespace) -> int:
+    from simulator.allocator_client import AllocatorError
+    from simulator.output import OutputWriter
+    from simulator.simulation import Simulation
+    config = ConfigLoader().load(args.config)
+    requests = read_requests_csv(args.requests, config.building)
+    links_path = args.links or args.out.with_suffix(".links.csv")
+    try:
+        with _make_allocator(args) as allocator, OutputWriter(args.out, links_path) as out:
+            result = Simulation(config, requests, allocator, out, dt=args.dt, max_time_s=args.max_time).run()
+    except AllocatorError as e:
+        print(f"allocator: {e}", file=sys.stderr)
+        return 1
+    delivered = sum(p.dropoff_time is not None for p in result.passengers)
+    print(f"simulated {len(requests)} requests ({len(result.rerequest_links)} re-requests) "
+          f"until t={result.end_time:.1f}s; wrote {args.out} and {links_path}")
+    if not result.completed:
+        print(f"stopped at --max-time: {delivered} of {len(result.passengers)} trips delivered")
+    if args.no_check:
+        return 0
+    report = check_run(config, requests, read_output_csv(args.out), read_links_csv(links_path),
+                       tolerance_s=args.dt)
     print(report.summary())
     return 0 if report.ok else 1
 
@@ -77,6 +116,22 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--links", type=Path, help="links.csv (re-requests → original request)")
     c.add_argument("--tolerance", type=float, default=0.1, help="time slack in seconds (default 0.1 = dt)")
     c.set_defaults(func=_check)
+
+    r = sub.add_parser("run", help="simulate requests.csv against an allocator, write output.csv")
+    r.add_argument("--config", type=Path, required=True)
+    r.add_argument("--requests", type=Path, required=True)
+    r.add_argument("--out", type=Path, default=Path("output.csv"))
+    r.add_argument("--links", type=Path, help="re-request links file (default: <out>.links.csv)")
+    r.add_argument("--allocator", default="127.0.0.1:5555",
+                   help="HOST:PORT of a running allocator, or 'first-fit' (in-process fake). Default 127.0.0.1:5555")
+    r.add_argument("--launch", help='start the allocator host first, e.g. "allocator_host.exe" '
+                                    'or "python -m simulator fake-allocator"')
+    r.add_argument("--port", type=int, default=5555, help="port for --launch (default 5555)")
+    r.add_argument("--strategy", default="marginal", help="strategy for --launch: marginal | nearest")
+    r.add_argument("--dt", type=float, default=0.1, help="time step in seconds (default 0.1)")
+    r.add_argument("--max-time", type=float, help="stop the simulation at this time (seconds)")
+    r.add_argument("--no-check", action="store_true", help="skip the invariant checker at the end")
+    r.set_defaults(func=_run)
 
     f = sub.add_parser("fake-allocator", help="Python stand-in for the C++ allocator host (first fit)")
     f.add_argument("--host", default="127.0.0.1")
