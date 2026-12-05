@@ -40,6 +40,29 @@ At the turning point it also serves pickup calls with the opposite direction on 
 compared as a plain string (`R10 < R2`; see "Sort order of requests" in `docs/00_decisions.md`).
 Cars are always iterated in config order.
 
+**R7 – Committed target.** A moving car does not change its target. It stops at the floor it set off for,
+and new calls (even on the way) are planned from there. `ElevatorState.queue[0]` of a moving car is that target,
+so the allocator's dry run must start with it.
+
+### 3.1.1 Exact algorithm (reference: `simulator/stop_rules.py`)
+
+The words above leave small choices open; this is the precise version both sides implement.
+Shared cases: `tests/shared/stop_order_cases.json` (the C++ `plannedStops()` must pass all of them).
+
+`next_stop(pos, d, drops, waiting, at_rest)` → (floor, arrival direction) or none:
+1. **Idle** (`d = 0`): a pickup at `pos` → stop at `pos`, arrival direction 0.
+   Else head for the **nearest** call floor (**tie → the upper floor**) and continue with that direction.
+2. **Direction `d`**: the nearest floor **ahead** with a drop-off, or with a pickup whose dir = `d`
+   (at rest, a dir = `d` pickup at `pos` itself counts as ahead). If none, but pickups with dir = −`d` exist
+   ahead, go to the **farthest** of them (turning point).
+3. Nothing ahead: reverse and apply 2 with −`d`.
+
+`departure_dir(f, arrival_dir, drops_after_exits, waiting)` at a stop; only pickups at `f` with this
+direction board here:
+- arrived moving (`d ≠ 0`): keep `d` if a dir = `d` pickup waits at `f` or any call is ahead in `d`;
+  else −`d` if a dir = −`d` pickup waits at `f`; else 0.
+- arrived from idle (`d = 0`): up if an up pickup waits at `f`, else down if a down pickup waits, else 0.
+
 ---
 
 ## 3.2 PC side (Python package `simulator/`)
@@ -54,7 +77,8 @@ simulator/
 ├── motion.py            pure motion math (trapezoidal profile)                 (implemented)
 ├── events.py            Event, EventKind + output.csv / links.csv read/write   (implemented)
 ├── checker.py           invariant checker for any run (testing strategy §4.5)  (implemented)
-├── car.py               Car, Passenger, CarPhase
+├── stop_rules.py        next_stop / departure_dir / planned_stops (§3.1.1)     (implemented)
+├── car.py               Car, Passenger, CarPhase                               (implemented)
 ├── simulation.py        Simulation (engine)
 ├── allocator_client.py  AllocatorClient + implementations
 ├── output.py            OutputWriter

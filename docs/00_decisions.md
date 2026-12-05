@@ -40,7 +40,11 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
 - **Stop order is decided by the car, not by the allocator** (collective control, rules R1–R6 in
   `docs/03_low_level_design.md` §3.1). The Python `Car` and the C++ `CarModel` must implement the same rules,
   otherwise the allocator's estimates are wrong.
-- **Time step**: `dt = 0.1` s by default (events are stamped on the tick, so times are rounded to `dt`).
+- **Time step**: `dt = 0.1` s by default. It sets how often the simulation dispatches requests and looks at
+  the cars. The cars themselves run in continuous time (every phase has an exact end time), so PICKUP /
+  DROPOFF carry **exact** times (written with 2 decimals), not times rounded to the tick.
+- **Committed target (R7)**: a moving car does not change its target; new calls are planned from there.
+  Idle car with calls at equal distance up and down: goes **up** first. Exact rules: LLD §3.1.1.
 - **Re-request id**: `"<original_id>-<n>"`, n = 2, 3, … (e.g. `R12-2`). Links are saved in a side file
   `links.csv` (`request_id,original_request_id`), never in `output.csv`.
 - **Sort order of requests** (contract §11, rule R6): by `time_s` as a number, then by `request_id` as a
