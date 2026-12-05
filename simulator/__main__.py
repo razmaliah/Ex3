@@ -39,6 +39,19 @@ def _check(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
+def _fake_allocator(args: argparse.Namespace) -> int:
+    from simulator.fake_allocator_host import FakeAllocatorHost
+    host = FakeAllocatorHost(args.host, args.port)
+    print(f"fake allocator (first fit) listening on {args.host}:{host.port}; Ctrl+C to stop", flush=True)
+    try:
+        host.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        host.stop()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m simulator")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -64,6 +77,12 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--links", type=Path, help="links.csv (re-requests → original request)")
     c.add_argument("--tolerance", type=float, default=0.1, help="time slack in seconds (default 0.1 = dt)")
     c.set_defaults(func=_check)
+
+    f = sub.add_parser("fake-allocator", help="Python stand-in for the C++ allocator host (first fit)")
+    f.add_argument("--host", default="127.0.0.1")
+    f.add_argument("--port", type=int, default=5555)
+    f.add_argument("--strategy", default="first_fit", help="ignored; accepted like the real host")
+    f.set_defaults(func=_fake_allocator)
 
     args = parser.parse_args(argv)
     try:
