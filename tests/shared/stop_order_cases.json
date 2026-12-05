@@ -1,0 +1,80 @@
+{
+  "description": "Stop-order rules R1-R3 and R7 (docs/03_low_level_design.md 3.1). Shared by the Python Car (simulator/stop_rules.py) and the C++ CarModel (plannedStops). Each case is a car state; 'expected' is the full list of future stops if no new passengers arrive and everyone fits. 'riders' = destination floors of passengers on board. 'waiting' = [src, dst] of assigned passengers not picked up yet. Without 'target' the car is at rest at 'floor' with doors closed and the given 'direction' (+1, -1, 0). With 'target' the car is moving there (R7) with 'direction' as its direction of travel, and stops there first.",
+  "cases": [
+    {
+      "name": "idle_no_calls",
+      "floor": 0, "direction": 0, "riders": [], "waiting": [],
+      "expected": []
+    },
+    {
+      "name": "idle_call_here",
+      "floor": 3, "direction": 0, "riders": [], "waiting": [[3, 7]],
+      "expected": [3, 7]
+    },
+    {
+      "name": "idle_down_call_above_goes_up_then_down",
+      "floor": 0, "direction": 0, "riders": [], "waiting": [[5, 2]],
+      "expected": [5, 2]
+    },
+    {
+      "name": "riders_only_in_floor_order",
+      "floor": 0, "direction": 1, "riders": [5, 3, 9], "waiting": [],
+      "expected": [3, 5, 9]
+    },
+    {
+      "name": "up_collects_same_direction_skips_down_call",
+      "floor": 0, "direction": 1, "riders": [9], "waiting": [[3, 7], [5, 1]],
+      "expected": [3, 7, 9, 5, 1]
+    },
+    {
+      "name": "turning_point_is_farthest_opposite_pickup",
+      "floor": 0, "direction": 1, "riders": [], "waiting": [[6, 2], [8, 1]],
+      "expected": [8, 6, 2, 1]
+    },
+    {
+      "name": "reverse_when_nothing_ahead",
+      "floor": 5, "direction": 1, "riders": [], "waiting": [[3, 0]],
+      "expected": [3, 0]
+    },
+    {
+      "name": "at_rest_same_direction_pickup_here_reopens",
+      "floor": 4, "direction": 1, "riders": [], "waiting": [[4, 9]],
+      "expected": [4, 9]
+    },
+    {
+      "name": "at_rest_opposite_pickup_here_turns_and_reopens",
+      "floor": 4, "direction": 1, "riders": [], "waiting": [[4, 0]],
+      "expected": [4, 0]
+    },
+    {
+      "name": "idle_equal_distance_goes_up_first",
+      "floor": 5, "direction": 0, "riders": [], "waiting": [[3, 0], [7, 9]],
+      "expected": [7, 9, 3, 0]
+    },
+    {
+      "name": "idle_both_directions_here_up_first",
+      "floor": 5, "direction": 0, "riders": [], "waiting": [[5, 1], [5, 9]],
+      "expected": [5, 9, 5, 1]
+    },
+    {
+      "name": "same_floor_both_directions_from_below",
+      "floor": 0, "direction": 0, "riders": [], "waiting": [[5, 9], [5, 1]],
+      "expected": [5, 9, 5, 1]
+    },
+    {
+      "name": "moving_car_keeps_committed_target",
+      "floor": 2, "direction": 1, "target": 6, "riders": [6, 8], "waiting": [[4, 7]],
+      "expected": [6, 8, 4, 7]
+    },
+    {
+      "name": "moving_down_with_pickup_at_target",
+      "floor": 9, "direction": -1, "target": 3, "riders": [0], "waiting": [[3, 1], [3, 8]],
+      "expected": [3, 1, 0, 3, 8]
+    },
+    {
+      "name": "basement_parking_turn_at_lowest_then_sweep_up",
+      "floor": 0, "direction": 0, "riders": [], "waiting": [[-2, 12], [-1, 7]],
+      "expected": [-2, -1, 7, 12]
+    }
+  ]
+}
