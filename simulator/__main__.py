@@ -78,6 +78,36 @@ def _run(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
+_TABLE_COLUMNS = [("run", "run", "{}"), ("n", "n", "{}"), ("avg_total", "avg total", "{:.1f}"),
+                  ("avg_wait", "avg wait", "{:.1f}"), ("avg_ride", "avg ride", "{:.1f}"),
+                  ("p95_total", "p95 total", "{:.1f}"), ("max_wait", "max wait", "{:.1f}"),
+                  ("n_full_car", "re-requested", "{}"), ("n_undelivered", "undelivered", "{}"),
+                  ("stops", "stops", "{}")]
+
+
+def _analyze(args: argparse.Namespace) -> int:
+    from simulator.metrics import MetricsAnalyzer
+    runs = {}
+    for out in args.outputs:
+        links = out.with_suffix(".links.csv")
+        name = out.stem if out.stem not in runs else f"{out.parent.name}/{out.stem}"
+        runs[name] = MetricsAnalyzer(out, links if links.exists() else None)
+    rows = MetricsAnalyzer.compare(runs)
+    cells = [[fmt.format(r[key]) for key, _, fmt in _TABLE_COLUMNS] for r in rows]
+    widths = [max(len(title), *(len(c[i]) for c in cells)) for i, (_, title, _) in enumerate(_TABLE_COLUMNS)]
+    print("  ".join(t.rjust(w) for (_, t, _), w in zip(_TABLE_COLUMNS, widths)))
+    for c in cells:
+        print("  ".join(v.rjust(w) for v, w in zip(c, widths)))
+    print("times in seconds, counted from each passenger's first request")
+    if args.charts:
+        from simulator.charts import plot_comparison_bars, plot_total_time_hist
+        args.charts.mkdir(parents=True, exist_ok=True)
+        plot_total_time_hist(runs, args.charts / "total_time_hist.png")
+        plot_comparison_bars(runs, args.charts / "comparison_bars.png")
+        print(f"charts written to {args.charts}")
+    return 0
+
+
 def _fake_allocator(args: argparse.Namespace) -> int:
     from simulator.fake_allocator_host import FakeAllocatorHost
     host = FakeAllocatorHost(args.host, args.port)
@@ -132,6 +162,11 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--max-time", type=float, help="stop the simulation at this time (seconds)")
     r.add_argument("--no-check", action="store_true", help="skip the invariant checker at the end")
     r.set_defaults(func=_run)
+
+    a = sub.add_parser("analyze", help="metrics of one or more runs (output.csv), optional charts")
+    a.add_argument("outputs", type=Path, nargs="+", help="output.csv files; <name>.links.csv is used if present")
+    a.add_argument("--charts", type=Path, help="directory to write PNG charts into")
+    a.set_defaults(func=_analyze)
 
     f = sub.add_parser("fake-allocator", help="Python stand-in for the C++ allocator host (first fit)")
     f.add_argument("--host", default="127.0.0.1")

@@ -83,8 +83,8 @@ simulator/
 ├── allocator_client.py  AllocatorClient, TcpAllocatorClient, FirstFitAllocator  (implemented)
 ├── fake_allocator_host.py  Python stand-in for the C++ host (FirstFit over TCP) (implemented)
 ├── output.py            OutputWriter                                            (implemented)
-├── metrics.py           MetricsAnalyzer
-├── charts.py            matplotlib charts
+├── metrics.py           MetricsAnalyzer                                         (implemented)
+├── charts.py            matplotlib charts                                       (implemented)
 ├── gui.py               pygame live view
 └── tests/
 ```
@@ -359,20 +359,31 @@ class PassengerTimes:
 
 @dataclass(frozen=True)
 class Metrics:
-    n: int; avg_total: float; avg_wait: float; max_wait: float
-    avg_ride: float; p95_total: float; n_full_car: int
+    n: int; n_undelivered: int
+    avg_total: float; avg_wait: float; max_wait: float
+    avg_ride: float; p95_total: float; max_total: float; n_full_car: int
     stops_per_car: dict[str, int]
 
 class MetricsAnalyzer:
     def __init__(self, output_path: Path, links_path: Path | None = None)
-    def passenger_times(self) -> list[PassengerTimes]
+    @classmethod
+    def from_events(cls, events: list[Event], links: dict[str, str] | None = None) -> "MetricsAnalyzer"
+    def passenger_times(self) -> list[PassengerTimes]      # delivered passengers only
     def metrics(self) -> Metrics
     @staticmethod
-    def compare(runs: dict[str, "MetricsAnalyzer"]) -> list[dict]   # one row per run, no pandas
+    def compare(runs: dict[str, "MetricsAnalyzer"]) -> list[dict]   # one flat row per run, no pandas
+def percentile(values: list[float], q: float) -> float     # nearest rank
 
-def plot_total_time_hist(runs: dict[str, MetricsAnalyzer], out: Path) -> None
-def plot_comparison_bars(runs: dict[str, MetricsAnalyzer], out: Path) -> None
+# charts.py (matplotlib Figure API, no pyplot): PNGs for the report
+def plot_total_time_hist(runs: dict[str, MetricsAnalyzer], out: Path) -> None   # outline per run + mean
+def plot_comparison_bars(runs: dict[str, MetricsAnalyzer], out: Path) -> None   # avg wait + avg ride per run
 ```
+
+`metrics.py` and `charts.py` are implemented. Times are counted from the passenger's **first** request (re-requests
+followed through `links.csv`): `wait = PICKUP − first ASSIGN`, `ride = DROPOFF − PICKUP`, `total = wait + ride`.
+Passengers without a `DROPOFF` are not in the averages; they are counted in `n_undelivered`.
+`stops_per_car` counts distinct `(time, floor)` of `PICKUP`/`DROPOFF` rows (a car only stops for passengers).
+Run colors in charts follow a fixed categorical order, so a run keeps its color across charts.
 
 ### 3.2.10 `gui.py`
 
@@ -401,10 +412,10 @@ python -m simulator run      --config CFG --requests requests.csv [--out output.
                              [--dt 0.1] [--max-time S] [--no-check]      # runs the checker at the end
                              [--gui] [--speed 10]                        (gui: to do)
 python -m simulator fake-allocator [--host 127.0.0.1] [--port 5555]      # Python FirstFit host over TCP
-python -m simulator analyze  output.csv [more.csv ...] [--charts results/]                  (to do)
+python -m simulator analyze  output.csv [more.csv ...] [--charts results/]   # uses <name>.links.csv if present
 ```
 
-`generate`, `check`, `run` and `fake-allocator` are implemented. Errors in input files are printed and the exit code is 1.
+`generate`, `check`, `run`, `analyze` and `fake-allocator` are implemented. Errors in input files are printed and the exit code is 1.
 
 ### 3.2.12 `checker.py` (implemented)
 
