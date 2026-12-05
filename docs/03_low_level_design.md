@@ -85,7 +85,8 @@ simulator/
 ├── output.py            OutputWriter                                            (implemented)
 ├── metrics.py           MetricsAnalyzer                                         (implemented)
 ├── charts.py            matplotlib charts                                       (implemented)
-├── gui.py               pygame live view
+├── gui.py               pygame live view (Layout + SimulationView)                (implemented)
+├── palette.py           colors shared by charts and GUI                          (implemented)
 └── tests/
 ```
 
@@ -388,15 +389,32 @@ Run colors in charts follow a fixed categorical order, so a run keeps its color 
 ### 3.2.10 `gui.py`
 
 ```python
+class Layout:                                   # pure geometry, testable without a window
+    def __init__(self, building: BuildingSpec, max_height: int = 900)
+    floor_h: int; width: int; height: int        # floor height clamped to 16..40 px
+    def floor_bottom_y(self, floor: float) -> float   # fractional floor = moving car
+    def floor_top_y(self, floor: float) -> float
+    def shaft_x(self, car_index: int) -> int
+    def waiting_x(self, car_index: int) -> int
+
 class SimulationView(SimulationObserver):
-    def __init__(self, building: BuildingSpec, speed: float = 10.0, fps: int = 30)
-    def on_tick(self, sim: Simulation) -> None   # draws shafts, cars (position, doors, load),
-                                                 # waiting count per floor, clock, running avg total time
-    def on_event(self, event: Event) -> None
+    def __init__(self, building: BuildingSpec, speed: float = 10.0, fps: int = 30, max_height: int = 900)
+    def on_tick(self, sim: Simulation) -> None   # input, draw (at most fps), keep pace with `speed`
+    def on_event(self, event: Event) -> None     # recent PICKUP / DROPOFF list in the footer
+    def should_stop(self) -> bool                # window closed / Esc
+    def save_screenshot(self, sim, path) -> None
     def close(self) -> None
 ```
 
-`speed` = simulation seconds per wall second. Closing the window stops the run cleanly.
+`speed` = simulation seconds per wall second (`0` = as fast as possible). Keys: space = pause, ↑/↓ = speed ×2/÷2,
+Esc or closing the window = stop: `Simulation.run()` asks the observer's optional `should_stop()` after every tick and
+returns with `completed = False`; the outputs written so far are kept and the checker is skipped.
+Drawn: one shaft per car (floors it does not serve are shaded), the car at its exact position with sliding doors
+(`Car.doors_open_fraction(now)`), a dot at its committed target (R7), load `persons/max` beside the shaft,
+passengers waiting **for that car** per floor (count + ▲/▼), header with clock, delivered, riding, waiting and the
+running average total time. The view only observes, so a run with `--gui` writes the same `output.csv`.
+Library: **pygame-ce** (community edition, `import pygame`, same API), because classic pygame has no
+ready-made builds for new Python versions. Tests use the SDL dummy video driver, so they run in CI without a screen.
 
 ### 3.2.11 CLI (`__main__.py`)
 
@@ -410,7 +428,7 @@ python -m simulator run      --config CFG --requests requests.csv [--out output.
                              [--allocator 127.0.0.1:5555 | --allocator first-fit
                               | --launch "CMD" [--port 5555] --strategy marginal|nearest]
                              [--dt 0.1] [--max-time S] [--no-check]      # runs the checker at the end
-                             [--gui] [--speed 10]                        (gui: to do)
+                             [--gui] [--speed 10]                        # live pygame view
 python -m simulator fake-allocator [--host 127.0.0.1] [--port 5555]      # Python FirstFit host over TCP
 python -m simulator analyze  output.csv [more.csv ...] [--charts results/]   # uses <name>.links.csv if present
 ```
