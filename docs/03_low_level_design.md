@@ -79,9 +79,10 @@ simulator/
 ├── checker.py           invariant checker for any run (testing strategy §4.5)  (implemented)
 ├── stop_rules.py        next_stop / departure_dir / planned_stops (§3.1.1)     (implemented)
 ├── car.py               Car, Passenger, CarPhase                               (implemented)
-├── simulation.py        Simulation (engine)
-├── allocator_client.py  AllocatorClient + implementations
-├── output.py            OutputWriter
+├── simulation.py        Simulation (engine)                                     (implemented)
+├── allocator_client.py  AllocatorClient, TcpAllocatorClient, FirstFitAllocator  (implemented)
+├── fake_allocator_host.py  Python stand-in for the C++ host (FirstFit over TCP) (implemented)
+├── output.py            OutputWriter                                            (implemented)
 ├── metrics.py           MetricsAnalyzer
 ├── charts.py            matplotlib charts
 ├── gui.py               pygame live view
@@ -255,6 +256,7 @@ class SimulationResult:
     passengers: list[Passenger]
     rerequest_links: dict[str, str]   # new request_id -> original request_id
     end_time: float
+    completed: bool                   # False if stopped by max_time_s before everyone arrived
 
 class SimulationObserver(Protocol):
     def on_tick(self, sim: "Simulation") -> None
@@ -281,6 +283,10 @@ One tick (`step`):
    at `now` and push it to the pending queue; record the link.
 5. `now += dt`.
 
+Details: the clock is `tick × dt` (no float drift); the allocator gets `config` once, at the first tick; a
+re-request's `time_s` is the end of the tick in which the doors closed. Without an observer (no GUI), ticks where
+all cars are idle and the next request is later are skipped — same result, much faster.
+
 The simulator RNG is `random.Random(seed)`; each car gets `random.Random(seed * 1000 + car_index)` so that boarding
 draws of one car do not depend on the others.
 
@@ -299,9 +305,12 @@ class AllocatorClient(ABC):
     def close(self) -> None
 
 class TcpAllocatorClient(AllocatorClient):
-    def __init__(self, host: str = "127.0.0.1", port: int = 5555, timeout_s: float = 5.0)
+    def __init__(self, host: str = "127.0.0.1", port: int = 5555, timeout_s: float = 5.0,
+                 validate: bool = False, connect_timeout_s: float | None = None)
     @classmethod
-    def launch_local(cls, exe_path: Path, port: int, strategy: str) -> "TcpAllocatorClient"
+    def launch_local(cls, command: Sequence[str] | Path | str, port: int = 5555, strategy: str = "marginal",
+                     startup_timeout_s: float = 10.0, **kwargs) -> "TcpAllocatorClient"
+        # runs `<command> --port P --strategy S` and connects (retrying while it starts); close() stops it
     # private: _send(type, body) -> dict  (one line out, one line in; raises on "error")
 
 class FirstFitAllocator(AllocatorClient):
@@ -329,15 +338,17 @@ def read_output_csv(path: Path | str) -> list[Event]
 def write_links_csv(path: Path | str, links: dict[str, str]) -> None   # new id -> original id
 def read_links_csv(path: Path | str) -> dict[str, str]
 
-# output.py (to do): streaming writer used by the simulation
+# output.py (implemented): collects the events of a run, writes them sorted on close()
 class OutputWriter:
-    def __init__(self, path: Path, links_path: Path | None = None)
+    def __init__(self, path: Path | None = None, links_path: Path | None = None)   # None = memory only
     def write(self, event: Event) -> None
     def write_link(self, new_id: str, original_id: str) -> None   # links file: request_id,original_request_id
     def close(self) -> None        # also usable as a context manager
 ```
 
-`output.csv` rows are written in event-time order; equal times keep the order they were produced.
+`output.csv` rows are written in event-time order; equal times keep the order they were produced. The writer buffers
+and sorts (stable) because an `ASSIGN` carries the request time, while the request is only dispatched at the next tick,
+after the cars already produced events up to that tick.
 
 ### 3.2.9 `metrics.py`, `charts.py`
 
@@ -384,13 +395,16 @@ python -m simulator generate --config CFG [--out requests.csv] [--duration 3600]
                              [--lobby-share 0.8] [--parking-share 0.3] [--group-prob 0] [--max-group 4]
 python -m simulator check    --config CFG --requests requests.csv --output output.csv
                              [--links links.csv] [--tolerance 0.1]          # exit code 1 on violations
-python -m simulator run      --config CFG --requests requests.csv --out output.csv          (to do)
-                             [--allocator 127.0.0.1:5555 | --launch PATH --strategy marginal|nearest]
-                             [--dt 0.1] [--gui] [--speed 10]
+python -m simulator run      --config CFG --requests requests.csv [--out output.csv] [--links L]
+                             [--allocator 127.0.0.1:5555 | --allocator first-fit
+                              | --launch "CMD" [--port 5555] --strategy marginal|nearest]
+                             [--dt 0.1] [--max-time S] [--no-check]      # runs the checker at the end
+                             [--gui] [--speed 10]                        (gui: to do)
+python -m simulator fake-allocator [--host 127.0.0.1] [--port 5555]      # Python FirstFit host over TCP
 python -m simulator analyze  output.csv [more.csv ...] [--charts results/]                  (to do)
 ```
 
-`generate` and `check` are implemented. Errors in input files are printed and the exit code is 1.
+`generate`, `check`, `run` and `fake-allocator` are implemented. Errors in input files are printed and the exit code is 1.
 
 ### 3.2.12 `checker.py` (implemented)
 
