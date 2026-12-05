@@ -92,6 +92,16 @@ class Car:
         return position_at(now - self._phase_start, self._from_floor, self._target,
                            self.spec.max_speed, self.spec.acceleration)
 
+    def doors_open_fraction(self, now: float) -> float:
+        """0 = closed, 1 = fully open (for the GUI)."""
+        if self.phase is CarPhase.TRANSFER:
+            return 1.0
+        if self.phase not in (CarPhase.DOORS_OPENING, CarPhase.DOORS_CLOSING):
+            return 0.0
+        span = self._phase_end - self._phase_start
+        progress = 1.0 if span <= 0 else min(1.0, max(0.0, (now - self._phase_start) / span))
+        return progress if self.phase is CarPhase.DOORS_OPENING else 1.0 - progress
+
     def reported_floor(self, now: float) -> int:
         """Contract ElevatorState.floor: the current floor, or the last floor passed while moving."""
         if self.phase is not CarPhase.MOVING:

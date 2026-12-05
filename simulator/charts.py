@@ -16,13 +16,7 @@ from matplotlib.ticker import MaxNLocator
 
 from simulator.metrics import MetricsAnalyzer
 
-# categorical slots, fixed order (validated colorblind-safe for adjacent series); runs are colored by position
-SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
-INK = "#191919"
-INK_2 = "#666666"
-GRID = "#e7e7e7"
-AXIS = "#c2c2c2"
-SURFACE = "#ffffff"
+from simulator.palette import AXIS, GRID, INK, INK_2, SERIES, SURFACE   # runs are colored by position
 FONT_CHOICES = ["Segoe UI", "Helvetica", "Arial", "DejaVu Sans"]   # system sans first; DejaVu ships with matplotlib
 
 

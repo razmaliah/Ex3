@@ -59,17 +59,27 @@ def _run(args: argparse.Namespace) -> int:
     config = ConfigLoader().load(args.config)
     requests = read_requests_csv(args.requests, config.building)
     links_path = args.links or args.out.with_suffix(".links.csv")
+    view = None
+    if args.gui:
+        from simulator.gui import SimulationView
+        view = SimulationView(config.building, speed=args.speed)
     try:
         with _make_allocator(args) as allocator, OutputWriter(args.out, links_path) as out:
-            result = Simulation(config, requests, allocator, out, dt=args.dt, max_time_s=args.max_time).run()
+            result = Simulation(config, requests, allocator, out, dt=args.dt, max_time_s=args.max_time,
+                                observer=view).run()
     except AllocatorError as e:
         print(f"allocator: {e}", file=sys.stderr)
         return 1
+    finally:
+        if view is not None:
+            view.close()
     delivered = sum(p.dropoff_time is not None for p in result.passengers)
     print(f"simulated {len(requests)} requests ({len(result.rerequest_links)} re-requests) "
           f"until t={result.end_time:.1f}s; wrote {args.out} and {links_path}")
     if not result.completed:
-        print(f"stopped at --max-time: {delivered} of {len(result.passengers)} trips delivered")
+        why = "the window was closed" if view is not None and view.closed else "--max-time"
+        print(f"stopped early ({why}): {delivered} of {len(result.passengers)} trips delivered; checker skipped")
+        return 0
     if args.no_check:
         return 0
     report = check_run(config, requests, read_output_csv(args.out), read_links_csv(links_path),
@@ -161,6 +171,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--dt", type=float, default=0.1, help="time step in seconds (default 0.1)")
     r.add_argument("--max-time", type=float, help="stop the simulation at this time (seconds)")
     r.add_argument("--no-check", action="store_true", help="skip the invariant checker at the end")
+    r.add_argument("--gui", action="store_true", help="show the run live in a pygame window")
+    r.add_argument("--speed", type=float, default=10,
+                   help="with --gui: simulation seconds per real second (default 10; 0 = as fast as possible)")
     r.set_defaults(func=_run)
 
     a = sub.add_parser("analyze", help="metrics of one or more runs (output.csv), optional charts")

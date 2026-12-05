@@ -12,7 +12,7 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
 |---|---|
 | Simulator, request generator, GUI, analysis | Python |
 | Allocation algorithm | C++ |
-| GUI | pygame (animation) + matplotlib (result charts). Simple, not fancy |
+| GUI | pygame (animation) + matplotlib (result charts). Simple, not fancy. We install **pygame-ce** (same API, `import pygame`): classic pygame has no ready-made builds for new Python versions. Don't install both |
 | Simulator ↔ algorithm communication | WiFi-style: TCP socket, one JSON message per line, message bodies as defined in the contract |
 | Documentation language | English |
 

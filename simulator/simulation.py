@@ -36,6 +36,7 @@ class SimulationResult:
 
 
 class SimulationObserver(Protocol):
+    """Watches a run (e.g. the GUI). May also define `should_stop() -> bool` to end the run early."""
     def on_tick(self, sim: "Simulation") -> None: ...
     def on_event(self, event: Event) -> None: ...
 
@@ -72,7 +73,13 @@ class Simulation:
             if self.max_time_s is not None and self.now >= self.max_time_s - _EPS:
                 return self._result(completed=False)
             self.step()
+            if self._observer_wants_stop():
+                return self._result(completed=False)
         return self._result(completed=True)
+
+    def _observer_wants_stop(self) -> bool:
+        should_stop = getattr(self.observer, "should_stop", None)
+        return bool(should_stop and should_stop())
 
     def step(self) -> None:
         if not self._started:
