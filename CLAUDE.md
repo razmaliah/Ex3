@@ -46,9 +46,26 @@ Deliverables (ToDo items from the assignment):
 - Shared Python ↔ C++ test data goes in `tests/shared/` (motion, stop order, cost); both suites must read it.
 - Any `output.csv` must pass the invariant checker (§4.5) – run it at the end of integration tests and experiments.
 
+## Documentation (same PR as the code)
+- Every PR that adds or changes a command or a user-visible feature also updates `README.md` (how to run it).
+  The README is the user guide: setup, then generate → run → analyze, with one working example per command.
+- Every PR that implements a module marks it `(implemented)` in the `docs/03_low_level_design.md` tree and makes
+  its section match the real signatures. If the design changed while coding, fix the doc in the same PR.
+- A new team decision (or a changed one) goes into `docs/00_decisions.md` in the same PR.
+- Shared rules that both Python and C++ must follow (car behaviour, cost model) are changed only together with
+  `tests/shared/` data, and the PR description says so explicitly, so the other side can follow.
+
 ## Working together (two people, two Claude sessions)
 - Always `git pull` before starting work.
 - Work on a short-lived branch per task (e.g. `feature/request-generator`), not directly on `main`.
 - Commit small and often; push the branch and open a PR to merge into `main`.
 - Before starting a task, check open branches/PRs so two people do not change the same files at once.
+- Before pushing, `git fetch` and check whether the other person pushed to the same branches; if so, merge first.
 - Record design decisions in `docs/` so the other person's Claude sees them too.
+- **Stacked branches**: when a task needs code that is still in an open PR, branch from that PR's branch, and start
+  the PR description with "Built on `<branch>`; merge that PR first". Merge stacked PRs in order, oldest first.
+  Keep stacks short: prefer getting PRs reviewed and merged over stacking more than 2–3 deep.
+- **Conflicts**: merge `main` into your branch (`git merge origin/main`) and resolve there. Do not rebase or
+  force-push branches that are already pushed: the other person may have them checked out.
+- PR descriptions are for the other person: what changed, what they must check or decide, and anything that
+  affects their side (e.g. new dependencies to install, rules the C++ side must implement).
