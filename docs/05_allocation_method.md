@@ -157,8 +157,10 @@ Memory is one temporary copy of one car's passenger list at a time.
 
 ## 5.10 How it is tested (testing strategy §4)
 
-- `tests/shared/cost_cases.json`: small situations with hand-computed `Cost` / `Δ` — the example of §5.7 is the first case.
-  Both the C++ `CarModel` and a Python reference read it.
+- `tests/shared/cost_cases.json`: small situations with hand-computed pickup / dropoff ETAs, persons at pickup,
+  `Cost` and `Δ` — the example of §5.7 comes first. The C++ `CarModel` must reproduce them from its dry run.
+  On the Python side `simulator/tests/test_cost_cases.py` replays every case on the real simulator `Car`
+  (boarding `std = 0`) and gets the same numbers, so passing this file means the estimate equals the simulation.
 - `tests/shared/stop_order_cases.json`: the dry run's stop order equals the simulator `Car.queue()` (rules R1–R3).
 - Scenario `tie_break` and `skip_floor_car` (eligibility), `full_car` (room estimate).
 - Sanity test: on a medium `up_peak` run, `MarginalCost` average total time ≤ `NearestCar`.
