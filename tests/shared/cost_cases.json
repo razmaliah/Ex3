@@ -1,0 +1,176 @@
+{
+  "description": "Dry-run estimates and costs (docs/05_allocation_method.md 5.3-5.4), computed by hand. Shared by the C++ CarModel (estimateCost / etaPickup / estimatedPersonsAt) and the Python tests, which replay every case on the real simulator Car with boarding std = 0 and must get the same times: so the allocator's estimate equals what the simulator really does. Every case uses the same car ('car' below, the example of 5.7). A case is a car at rest at 'floor' with doors closed and 'direction' (+1, -1, 0), at time 'now'. 'riding' = passengers on board, 'waiting' = assigned but not picked up; each has id, src, dst, request_time. 'expected': pickup_eta / dropoff_eta = time the doors are fully open at src / dst; persons_at_pickup = persons in the car right after that passenger boards (exits happen first); cost = sum over all passengers of (dropoff_eta - request_time). 'marginal' lists the difference cost(with) - cost(without) for pairs of cases (= the MarginalCost score of 5.4). Compare times with a tolerance of 0.01 s.",
+  "car": {
+    "floors": { "min": 0, "max": 10 },
+    "max_speed_floors_per_s": 1.0,
+    "acceleration_floors_per_s2": 0.5,
+    "door_open_s": 2.0,
+    "door_close_s": 2.0,
+    "boarding_time_mean_s": 1.0,
+    "max_persons": 13,
+    "max_weight_kg": 1000,
+    "_travel_time": "v^2/a = 2, so travelTime(d) = d + 2 for d >= 2 and 2*sqrt(2d) below (travelTime(1) = 2.83)"
+  },
+  "cases": [
+    {
+      "name": "doc_5_7_car_A_without_R",
+      "note": "4 riders to 9. Travel 2->9 = 9, doors 2 -> all arrive at 11.",
+      "floor": 2, "direction": 1, "now": 0.0,
+      "riding": [
+        { "id": "A1", "src": 0, "dst": 9, "request_time": 0.0 },
+        { "id": "A2", "src": 0, "dst": 9, "request_time": 0.0 },
+        { "id": "A3", "src": 0, "dst": 9, "request_time": 0.0 },
+        { "id": "A4", "src": 0, "dst": 9, "request_time": 0.0 }
+      ],
+      "waiting": [],
+      "expected": {
+        "pickup_eta": {},
+        "dropoff_eta": { "A1": 11.0, "A2": 11.0, "A3": 11.0, "A4": 11.0 },
+        "persons_at_pickup": {},
+        "cost": 44.0
+      }
+    },
+    {
+      "name": "doc_5_7_car_A_with_R",
+      "note": "Stop at 3: travel 2.83 + doors 2 = 4.83; board 1 + close 2 -> 7.83; travel 3->9 = 8 + doors 2 -> 17.83. Cost 5 x 17.83.",
+      "floor": 2, "direction": 1, "now": 0.0,
+      "riding": [
+        { "id": "A1", "src": 0, "dst": 9, "request_time": 0.0 },
+        { "id": "A2", "src": 0, "dst": 9, "request_time": 0.0 },
+        { "id": "A3", "src": 0, "dst": 9, "request_time": 0.0 },
+        { "id": "A4", "src": 0, "dst": 9, "request_time": 0.0 }
+      ],
+      "waiting": [
+        { "id": "R", "src": 3, "dst": 9, "request_time": 0.0 }
+      ],
+      "expected": {
+        "pickup_eta": { "R": 4.83 },
+        "dropoff_eta": { "A1": 17.83, "A2": 17.83, "A3": 17.83, "A4": 17.83, "R": 17.83 },
+        "persons_at_pickup": { "R": 5 },
+        "cost": 89.14
+      }
+    },
+    {
+      "name": "doc_5_7_car_B_without_R",
+      "note": "Idle and empty: nothing to do.",
+      "floor": 0, "direction": 0, "now": 0.0,
+      "riding": [], "waiting": [],
+      "expected": { "pickup_eta": {}, "dropoff_eta": {}, "persons_at_pickup": {}, "cost": 0.0 }
+    },
+    {
+      "name": "doc_5_7_car_B_with_R",
+      "note": "Travel 0->3 = 5 + doors 2 -> 7; board 1 + close 2 -> 10; travel 3->9 = 8 + doors 2 -> 20.",
+      "floor": 0, "direction": 0, "now": 0.0,
+      "riding": [],
+      "waiting": [
+        { "id": "R", "src": 3, "dst": 9, "request_time": 0.0 }
+      ],
+      "expected": {
+        "pickup_eta": { "R": 7.0 },
+        "dropoff_eta": { "R": 20.0 },
+        "persons_at_pickup": { "R": 1 },
+        "cost": 20.0
+      }
+    },
+    {
+      "name": "idle_goes_down_to_pick_up_going_up",
+      "note": "Idle at 5, call 2->8. Travel 3 = 5 + doors 2 -> 7; board 1 + close 2 -> 10; travel 6 = 8 + doors 2 -> 20.",
+      "floor": 5, "direction": 0, "now": 0.0,
+      "riding": [],
+      "waiting": [
+        { "id": "W", "src": 2, "dst": 8, "request_time": 0.0 }
+      ],
+      "expected": {
+        "pickup_eta": { "W": 7.0 },
+        "dropoff_eta": { "W": 20.0 },
+        "persons_at_pickup": { "W": 1 },
+        "cost": 20.0
+      }
+    },
+    {
+      "name": "exits_before_entries_and_now_not_zero",
+      "note": "now = 10. P rides to 5, Q waits at 5 for 8. Travel 3 = 5 + doors 2 -> 17 (P out, then Q in: 1 person); 2 transfers + close 2 -> 21; travel 3 = 5 + doors 2 -> 28. Cost (17 - 0) + (28 - 7).",
+      "floor": 2, "direction": 1, "now": 10.0,
+      "riding": [
+        { "id": "P", "src": 0, "dst": 5, "request_time": 0.0 }
+      ],
+      "waiting": [
+        { "id": "Q", "src": 5, "dst": 8, "request_time": 7.0 }
+      ],
+      "expected": {
+        "pickup_eta": { "Q": 17.0 },
+        "dropoff_eta": { "P": 17.0, "Q": 28.0 },
+        "persons_at_pickup": { "Q": 1 },
+        "cost": 38.0
+      }
+    },
+    {
+      "name": "opposite_call_served_after_turning",
+      "note": "Going up with P to 6; Q at 4 wants down to 1, so the car passes 4. Travel 6 = 8 + doors 2 -> 10 (P out); 1 + close 2 -> 13; down 2 floors = 4 + doors 2 -> 19 (Q in); 1 + 2 -> 22; travel 3 = 5 + doors 2 -> 29.",
+      "floor": 0, "direction": 1, "now": 0.0,
+      "riding": [
+        { "id": "P", "src": 0, "dst": 6, "request_time": 0.0 }
+      ],
+      "waiting": [
+        { "id": "Q", "src": 4, "dst": 1, "request_time": 0.0 }
+      ],
+      "expected": {
+        "pickup_eta": { "Q": 19.0 },
+        "dropoff_eta": { "P": 10.0, "Q": 29.0 },
+        "persons_at_pickup": { "Q": 1 },
+        "cost": 39.0
+      }
+    },
+    {
+      "name": "two_waiting_at_the_car_floor",
+      "note": "Doors open where the car stands -> 2 (both in, 1 then 2 persons); 2 transfers + close 2 -> 6; travel 3 = 5 + doors 2 -> 13.",
+      "floor": 0, "direction": 0, "now": 0.0,
+      "riding": [],
+      "waiting": [
+        { "id": "Q1", "src": 0, "dst": 3, "request_time": 0.0 },
+        { "id": "Q2", "src": 0, "dst": 3, "request_time": 0.0 }
+      ],
+      "expected": {
+        "pickup_eta": { "Q1": 2.0, "Q2": 2.0 },
+        "dropoff_eta": { "Q1": 13.0, "Q2": 13.0 },
+        "persons_at_pickup": { "Q1": 1, "Q2": 2 },
+        "cost": 26.0
+      }
+    },
+    {
+      "name": "grouping_without_Q",
+      "note": "P alone to 8: travel 8 = 10 + doors 2 -> 12.",
+      "floor": 0, "direction": 1, "now": 0.0,
+      "riding": [
+        { "id": "P", "src": 0, "dst": 8, "request_time": 0.0 }
+      ],
+      "waiting": [],
+      "expected": { "pickup_eta": {}, "dropoff_eta": { "P": 12.0 }, "persons_at_pickup": {}, "cost": 12.0 }
+    },
+    {
+      "name": "grouping_with_Q",
+      "note": "Q at 3 goes to P's floor 8: one extra stop. Travel 3 = 5 + doors 2 -> 7 (Q in, 2 persons); 1 + close 2 -> 10; travel 5 = 7 + doors 2 -> 19 (both out).",
+      "floor": 0, "direction": 1, "now": 0.0,
+      "riding": [
+        { "id": "P", "src": 0, "dst": 8, "request_time": 0.0 }
+      ],
+      "waiting": [
+        { "id": "Q", "src": 3, "dst": 8, "request_time": 0.0 }
+      ],
+      "expected": {
+        "pickup_eta": { "Q": 7.0 },
+        "dropoff_eta": { "P": 19.0, "Q": 19.0 },
+        "persons_at_pickup": { "Q": 2 },
+        "cost": 38.0
+      }
+    }
+  ],
+  "marginal": [
+    { "name": "doc_5_7_car_A", "without": "doc_5_7_car_A_without_R", "with": "doc_5_7_car_A_with_R", "delta": 45.14,
+      "note": "17.83 for R + 4 x 6.83 delay to the riders" },
+    { "name": "doc_5_7_car_B", "without": "doc_5_7_car_B_without_R", "with": "doc_5_7_car_B_with_R", "delta": 20.0,
+      "note": "smaller than car A, so MarginalCost chooses B (Nearest Car would choose A)" },
+    { "name": "grouping", "without": "grouping_without_Q", "with": "grouping_with_Q", "delta": 26.0,
+      "note": "19 for Q + 7 delay to P" }
+  ]
+}
