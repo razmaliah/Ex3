@@ -14,7 +14,7 @@ destination-dispatch systems. It is greedy and online: it optimizes each decisio
 
 ## 5.2 What the allocator knows
 
-For every car `e` the allocator keeps a `CarModel` (LLD §3.3.3):
+For every car `e` the allocator keeps a `CarModel` (LLD §3.3.4):
 - the static `ElevatorSpec` from the config;
 - the last reported `floor` and `time_s`, current direction, and sensor values `persons` / `load_kg` (`ElevatorState`);
 - its own list of passengers it assigned to `e`: **waiting** (not picked up yet) or **riding**, each with `src`, `dst`, request time.
@@ -55,9 +55,11 @@ $$\text{Cost}(e) = \sum_{p \in \text{passengers}(e)} \big(\text{dropoffEta}_p - 
 
 where $t_p$ is the request time of $p$. This is exactly the objective of §1.6, restricted to car $e$ and estimated.
 
-**Starting point when the car is moving:** the contract reports only the last floor passed, so the dry run starts
-"at rest at that floor". This slightly underestimates (the car is already a bit further), equally for all decisions,
-and every new `ElevatorState` corrects it.
+**Starting point.** The contract reports only the last floor passed, so the model keeps two estimated times
+(LLD §3.3.4): when the doors close at the current stop (`readyTime`, from the number of passengers who moved and the
+mean boarding time) and when the car left towards its committed target (`departTime`, R7). A car at rest starts the
+dry run at `max(now, readyTime)`; a moving car reaches its target at `max(now, departTime + travelTime)`.
+Every new `ElevatorState` corrects the model.
 
 ## 5.4 Marginal cost of a request
 
@@ -65,7 +67,7 @@ For request $r = (t_r, s, d)$ and candidate car $e$:
 
 $$\Delta_e(r) = \text{Cost}(e \cup \{r\}) - \text{Cost}(e)$$
 
-Both costs come from two dry runs of the same car (`withPassenger(r)` is a copy, LLD §3.3.3).
+Both costs come from two dry runs of the same car (`withPassenger(r)` is a copy, LLD §3.3.4).
 Because every passenger's request time is a constant, $\Delta_e$ splits into two parts:
 
 $$\Delta_e(r) = \underbrace{\big(\text{dropoffEta}_r - t_r\big)}_{\text{new passenger's total time}} \;+\; \underbrace{\sum_{p \in e} \big(\text{dropoffEta}'_p - \text{dropoffEta}_p\big)}_{\text{delay caused to passengers already in } e}$$
@@ -152,7 +154,7 @@ Memory is one temporary copy of one car's passenger list at a time.
 | Greedy: ignores future requests | may send the last idle car far away just before a rush | keep one car near the lobby in `up_peak` (parking rule, R3) |
 | Final assignment (contract §10) | an early decision can't be fixed | none within the contract |
 | Mean boarding time | small errors on stops with many passengers | corrected by `ElevatorState` at every stop |
-| Starts "at rest at the reported floor" | slight underestimate for a moving car | interpolate with `time_s` and the motion profile |
+| Door and departure times are estimates (mean boarding) | small errors right after a stop | corrected by the next `ElevatorState` |
 | Waiting and riding time weigh the same | matches the objective (§1.6); passengers may dislike long waits more | cost `α·W + R` with α > 1, compared in experiments |
 
 ## 5.10 How it is tested (testing strategy §4)

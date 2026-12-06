@@ -164,4 +164,5 @@ Ex3/
 | Python libraries | `jsonschema`, `pygame`, `matplotlib`, `pytest` |
 | C++ on PC | a C++17 compiler + CMake. Verified on Raz's PC: Visual Studio Build Tools 2026 (MSVC) with its bundled CMake, used from the "x64 Native Tools Command Prompt". The build is plain CMake, so g++ also works |
 | ESP32 | PlatformIO (VS Code extension) – only for compiling the firmware |
-| JSON in C++ | ArduinoJson (header-only, vendored into `allocator/`) |
+| JSON in C++ | ArduinoJson (header-only, vendored into `allocator/third_party/`) |
+| C++ unit tests | doctest (header-only, vendored), run by `ctest` |

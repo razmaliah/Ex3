@@ -82,10 +82,11 @@ The allocator can only estimate well if `CarModel` (C++) predicts what `Car` (Py
 Shared test data in `tests/shared/`, read by **both** test suites:
 
 - `motion_cases.json`: `(distance, v, a) → expected time`, generated once from `motion.py`.
-  C++ test asserts equal within `1e-9`.
+  Both sides assert equal within `1e-9`.
 - `stop_order_cases.json`: car state + assigned passengers → expected `queue()` / `plannedStops()`.
   Covers R1–R3: direction keeping, reversal, opposite-direction pickups, idle car.
-- `cost_cases.json`: small situations with the expected `estimateCost` (from a hand calculation).
+- `cost_cases.json`: small situations with the expected dry-run times and cost (from a hand calculation).
+  The Python test replays them on the real `Car`; the C++ test checks `CarModel::dryRun` (tolerance 0.01 s).
 
 When a shared case fails on one side only, that side has a bug, or the rules in §3.1 are ambiguous
 (then fix the doc first).
@@ -95,11 +96,13 @@ When a shared case fails on one side only, that side has a bug, or the rules in 
 | Test | Setup | Checks |
 |---|---|---|
 | Simulator + fake allocator | `FirstFitAllocator` in-process | full run finishes, checker passes |
-| Allocator + fake simulator | Python script sends a fixed list of lines to `allocator_host` | exact reply lines (golden file) |
-| Protocol errors | bad JSON, unknown `type`, extra key, request before config, unknown elevator id | reply is `{"type":"error",...}`, host keeps running |
-| End-to-end | real `allocator_host` (both strategies) + simulator on a 10-minute `up_peak` run | checker passes, metrics sane |
+| Protocol replies and errors | C++ `test_protocol.cpp` feeds lines to `ProtocolHandler`: bad JSON, unknown `type`, extra key, wrong types, request before config, unknown elevator id, contract §13 rules | exact reply lines; errors are `{"type":"error",...}` |
+| Host over TCP | `simulator/tests/test_cpp_allocator.py` starts the real `allocator_host` | round trip, error reply raises `AllocatorError` |
+| End-to-end | real `allocator_host` (both strategies) + simulator on 15-minute `up_peak` and `mixed` runs, every message checked against the schema | checker passes, everyone delivered |
+| Determinism | the same run twice with the C++ host | identical events |
 
-End-to-end tests are skipped automatically (`pytest.mark.skipif`) when the C++ host is not built.
+The tests that need the C++ host are skipped automatically (`pytest.mark.skipif`) when it is not built.
+They find it through the environment variable `ALLOCATOR_HOST`, or in `allocator/build/`.
 
 ## 4.8 Determinism and regression
 
@@ -129,13 +132,14 @@ through the same `ProtocolHandler` with the ESP32 `JsonDocument` size, to prove 
 
 ```powershell
 .\.venv\Scripts\python -m pytest                     # Python
-cmake --build allocator/build; ctest --test-dir allocator/build   # C++
+cmake -S allocator -B allocator/build; cmake --build allocator/build; ctest --test-dir allocator/build   # C++
 ```
 
 Rule: a PR is merged only when all tests pass on the author's machine; new code comes with its tests.
 
 Decisions (starting values, may change if needed):
-- **CI**: GitHub Actions (`.github/workflows/tests.yml`) runs the Python tests on every PR and on pushes to `main`.
-  The C++ job is added together with the first C++ code.
+- **CI**: GitHub Actions (`.github/workflows/tests.yml`) on every PR and on pushes to `main`: a Python job (all
+  pytest tests; the C++ ones skip), and a C++ job (Linux, GCC: build, `ctest`, then `test_cpp_allocator.py` against
+  the host it built).
 - **Regression tolerance** for 4.8: 1 % of the average total time.
 - **Coverage target** for Python: 80 % of lines, measured with `pytest-cov` in CI, informational only (does not fail the build).

@@ -1,5 +1,5 @@
 # Runs the test suites on every pull request and on pushes to main.
-# See docs/04_testing_strategy.md. A C++ job is added together with the first C++ code.
+# See docs/04_testing_strategy.md.
 name: tests
 
 on:
@@ -25,3 +25,25 @@ jobs:
       - name: Run tests (coverage is informational, target 80%)
         if: hashFiles('simulator/**/*.py') != ''
         run: python -m pytest --cov=simulator --cov-report=term-missing
+
+  cpp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the allocator (core, PC host, tests)
+        run: |
+          cmake -S allocator -B allocator/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build allocator/build -j
+
+      - name: C++ unit tests (incl. tests/shared cases)
+        run: ctest --test-dir allocator/build --output-on-failure
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: End to end - Python simulator against the C++ host
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pytest simulator/tests/test_cpp_allocator.py -v

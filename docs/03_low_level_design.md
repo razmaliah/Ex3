@@ -424,6 +424,7 @@ python -m simulator generate --config CFG [--out requests.csv] [--duration 3600]
                              [--lobby-share 0.8] [--parking-share 0.3] [--group-prob 0] [--max-group 4]
 python -m simulator check    --config CFG --requests requests.csv --output output.csv
                              [--links links.csv] [--tolerance 0.1]          # exit code 1 on violations
+                             # without --links: <output>.links.csv is used if it exists
 python -m simulator run      --config CFG --requests requests.csv [--out output.csv] [--links L]
                              [--allocator 127.0.0.1:5555 | --allocator first-fit
                               | --launch "CMD" [--port 5555] --strategy marginal|nearest]
@@ -466,17 +467,26 @@ It depends only on contract files, so it can check other teams' outputs too.
 
 ```
 allocator/
-├── CMakeLists.txt
-├── third_party/ArduinoJson.h
+├── CMakeLists.txt         alloc_core (static lib), allocator_host, allocator_tests       (implemented)
+├── third_party/           ArduinoJson.h (with one local patch), doctest.h, README.md    (implemented)
 ├── core/
-│   ├── include/alloc/   types.h motion.h car_model.h strategy.h allocator_core.h json_codec.h protocol_handler.h
-│   └── src/             *.cpp
-├── pc_host/main.cpp
-├── esp32/               platformio.ini, src/main.cpp, include/secrets.example.h
-└── tests/               doctest-based unit tests
+│   ├── include/alloc/     types.h motion.h stop_rules.h car_model.h strategy.h
+│   │                      allocator_core.h json_codec.h protocol_handler.h               (implemented)
+│   └── src/               *.cpp                                                          (implemented)
+├── pc_host/main.cpp       TCP host                                                       (implemented)
+├── esp32/                 platformio.ini, src/main.cpp, include/secrets.example.h        (step 11)
+└── tests/                 doctest unit tests + the shared cases of tests/shared/         (implemented)
 ```
 
-### 3.3.1 `types.h`
+Build (any C++17 compiler + CMake ≥ 3.16):
+
+```
+cmake -S allocator -B allocator/build -DCMAKE_BUILD_TYPE=Release
+cmake --build allocator/build
+ctest --test-dir allocator/build --output-on-failure
+```
+
+### 3.3.1 `types.h` (implemented)
 
 ```cpp
 namespace alloc {
@@ -484,7 +494,7 @@ struct BoardingTime { double mean, std, min; };
 
 struct ElevatorSpec {
     std::string id;
-    std::vector<int> floors;          // expanded, sorted
+    std::vector<int> floors;          // expanded, sorted, unique
     int initialFloor;
     double maxWeightKg; int maxPersons;
     double doorOpenS, doorCloseS, maxSpeed, acceleration;
@@ -494,102 +504,167 @@ struct ElevatorSpec {
 
 struct BuildingSpec { std::string name; std::vector<int> floors; std::vector<ElevatorSpec> elevators;
                       std::optional<int> lobbyFloor; };
-struct SimulationConfig { long long seed; BuildingSpec building; };
+struct SimulationConfig { std::int64_t seed; BuildingSpec building; };
 
 struct Request  { std::string requestId; double timeS; int src, dst; };
 struct Response { std::string requestId, elevatorId; };
 struct ElevatorState { std::string elevatorId; double timeS; int floor; std::vector<int> queue;
                        std::optional<int> persons; std::optional<double> loadKg; };
 
+struct ProtocolError : std::runtime_error { ... };   // becomes an "error" reply
 constexpr double kPassengerWeightKg = 80.0;
+int sign(double x);
 }
 ```
 
-### 3.3.2 `motion.h`
+### 3.3.2 `motion.h` (implemented)
 
 ```cpp
 double travelTime(double distanceFloors, double vMax, double accel);   // same formula as motion.py
 double travelTime(const ElevatorSpec&, int from, int to);
 ```
 
-### 3.3.3 `CarModel` – the allocator's picture of one car
+Checked against `tests/shared/motion_cases.json` (also read by the Python tests) within `1e-9`.
+
+### 3.3.3 `stop_rules.h` (implemented)
+
+A line-by-line port of `simulator/stop_rules.py` (§3.1.1), with the same names:
 
 ```cpp
-enum class PaxStatus { Waiting, Riding };
-struct PlannedPax { std::string requestId; int src, dst; double requestTime; PaxStatus status; };
+struct Call { int src, dst; int dir() const; };
+struct NextStop { int floor; int arrivalDir; };
+
+std::optional<NextStop> nextStop(int pos, int d, const std::vector<int>& drops,
+                                 const std::vector<Call>& waiting, bool atRest = true);
+int departureDir(int f, int arrivalDir, const std::vector<int>& drops, const std::vector<Call>& waiting);
+std::vector<int> plannedStops(int floor, int direction, std::vector<int> drops, std::vector<Call> waiting,
+                              std::optional<int> target = {}, std::optional<int> arrivalDir = {});
+```
+
+`drops` keep boarding order and `waiting` keeps assignment order, as in the Python `Car` (the order matters in one
+rare case of `departureDir`). Checked against `tests/shared/stop_order_cases.json`.
+
+### 3.3.4 `CarModel` – the allocator's picture of one car (implemented)
+
+```cpp
+struct PlannedPax { std::string requestId; int src, dst; double requestTime; int dir() const; };
+
+struct DryRun {                                   // allocation method §5.3
+    std::vector<int> stops;
+    std::map<std::string, double> pickupEta, dropoffEta;   // doors fully open at src / dst
+    std::map<std::string, int> personsAtPickup;            // persons on board right after boarding
+    double cost;                                           // Σ (dropoffEta − requestTime)
+};
 
 class CarModel {
 public:
-    explicit CarModel(const ElevatorSpec& spec);
+    explicit CarModel(const ElevatorSpec& spec);    // at initialFloor, idle, empty, time 0
     const ElevatorSpec& spec() const;
-    int floor() const; int direction() const; double timeS() const;
-    const std::vector<PlannedPax>& passengers() const;
+    int floor() const;                              // last reported floor
+    int direction() const; std::optional<int> target() const; double timeS() const;
+    const std::vector<PlannedPax>& riding() const;  // boarding order
+    const std::vector<PlannedPax>& waiting() const; // assignment order
+    int assignedCount() const; bool idle() const;
+    std::optional<int> reportedPersons() const; std::optional<double> reportedLoadKg() const;
+    int reconcileMisses() const;                    // reports the model could not explain (diagnostics)
 
-    void applyState(const ElevatorState& s);          // correct the model (see below)
-    void addPassenger(const Request& r);              // after the decision is final
-    CarModel withPassenger(const Request& r) const;   // copy for "what if"
+    void applyState(const ElevatorState& s);        // correct the model (below)
+    void addPassenger(const Request& r);            // after the decision is final
+    CarModel withPassenger(const Request& r) const; // copy for "what if"
+    void placeAtRest(int floor, int direction, double readyTimeS);   // tests / shared cases
+    void addRiding(const PlannedPax&); void addWaiting(const PlannedPax&);
 
-    std::vector<int> plannedStops() const;            // same rules as Python Car.queue() (3.1)
-    double estimateCost(double now) const;            // Σ estimated remaining total time of its passengers
-    double etaPickup(const std::string& requestId, double now) const;
-    int    estimatedPersonsAt(int floor, int dir) const;   // for capacity check (§1.3)
-    double estimatedLoadAt(int floor, int dir) const;
+    std::vector<int> plannedStops() const;          // same as the simulator's Car.queue()
+    DryRun dryRun(double now) const;
+    double estimateCost(double now) const;          // dryRun(now).cost
 };
 ```
 
-- `estimateCost` walks `plannedStops()` from the current floor and time, adding `travelTime` between stops and
-  `doorOpenS + n·boarding.mean + doorCloseS` at each stop (the allocator uses the **mean**, it cannot know the real draws).
-  For every passenger the estimated total time is `dropoffEta − requestTime`.
-- `applyState` corrections: take `floor`, `timeS` and `persons`/`loadKg` from the report. A passenger whose `dst` is
-  no longer reachable in `queue` after the car passed it is removed (delivered). A waiting passenger whose `src` stop
-  disappeared while the car was there becomes `Riding`, unless `persons` shows the car was full (then they are
-  removed: the simulator will send a re-request).
+**State.** Besides the passengers, the model keeps what the simulator's `Car` uses to decide: the floor it stands at
+(or left from), its direction, the committed target (R7) with the arrival direction, and two estimated times:
+`readyTime` (doors closed, the car may leave) and `departTime` (it left towards the target).
 
-### 3.3.4 `Strategy`
+**Dry run.** As in §5.3 of the allocation method, with the mean boarding time. A committed car arrives at its target
+at `max(now, departTime + travelTime)`; a car at rest leaves at `max(now, readyTime)`. The dry run applies no capacity
+limit (everyone fits); `personsAtPickup` is what the room check uses. Checked against `tests/shared/cost_cases.json`,
+which the Python tests replay on the real simulator `Car`.
+
+**Tracking (`applyState`).** A report says only `floor`, `queue` and (optionally) `persons` / `load_kg`, so the model
+explains it by replaying what the real car could have done since the last report, with the rules of §3.1:
+
+| Transition | Meaning |
+|---|---|
+| `depart(k)` | the car commits to its next stop (R7), deciding as if the newest `k` assigned passengers were not there yet (`k = 0..3`): it may have left just before they were assigned |
+| `arrive` | it reaches the target: riders for that floor leave, waiting passengers for the departure direction board in assignment order as long as they fit (R5); the others are dropped from the model, because the simulator will send them as new requests |
+| `redecide` | it had not left after all, and decided again with all calls |
+
+Breadth first, up to 4 transitions; the first resulting state whose `plannedStops()` equals the reported `queue`,
+whose floor fits the reported `floor`, and whose number of riders equals `persons` (when reported) is adopted.
+If none fits, the check of `persons` is dropped; if still none fits, the model is rebuilt from the report alone
+(riders whose `dst` left the queue are delivered, waiting passengers whose `src` left it are on board) and
+`reconcileMisses()` grows. Finally, a car at rest with calls whose estimated `readyTime` has passed is committed to
+its next stop, because the real car has left by then.
+With our simulator every stop is reported, so the explanation is exact: in all end-to-end runs so far,
+`reconcileMisses() == 0` (the PC host prints the total when the simulator disconnects).
+
+### 3.3.5 `Strategy` (implemented)
+
+A strategy only gives a candidate car its main score (lower is better). Eligibility, the room filter and the
+tie-break are shared (`chooseCar`), so the two strategies are compared fairly.
 
 ```cpp
+struct Candidate {                 // what the core computed for one car that serves src and dst
+    std::size_t index;             // config order
+    const CarModel* car;
+    DryRun without, with;          // dry runs without / with the new passenger
+    bool hasRoom;                  // capacity at the moment of pickup (§3.3.6)
+    double etaPickup;              // of the new passenger, from `with`
+};
+
 class Strategy {
 public:
     virtual ~Strategy() = default;
     virtual std::string name() const = 0;
-    // candidates: cars that serve src and dst; hasRoom[i] = capacity estimate allows one more
-    virtual std::size_t choose(const Request& r, const std::vector<CarModel>& cars,
-                               const std::vector<std::size_t>& candidates,
-                               const std::vector<bool>& hasRoom, double now) const = 0;
+    virtual double score(const Request& r, const Candidate& c) const = 0;
 };
-
-class NearestCarStrategy   : public Strategy { ... };  // min |floor − src|, prefer idle / same direction
-class MarginalCostStrategy : public Strategy { ... };  // min [cost(with r) − cost(without r)]  (§1.8)
+class NearestCarStrategy   : public Strategy { ... };  // floors to reach src in the passenger's direction (§5.6)
+class MarginalCostStrategy : public Strategy { ... };  // with.cost − without.cost (§5.4)
 
 std::unique_ptr<Strategy> makeStrategy(const std::string& name);   // "nearest" | "marginal"
 ```
 
-### 3.3.5 `AllocatorCore`
+### 3.3.6 `AllocatorCore` (implemented)
 
 ```cpp
+constexpr double kTieToleranceS = 0.5;
+
+Candidate evaluateCar(const CarModel& car, std::size_t index, const Request& r);
+std::size_t chooseCar(const Strategy& s, const Request& r, const std::vector<Candidate>& candidates);  // §3.4
+
 class AllocatorCore {
 public:
     explicit AllocatorCore(std::unique_ptr<Strategy> strategy);
-    void configure(const SimulationConfig& cfg);   // resets all cars to initialFloor, idle
-    void onState(const ElevatorState& s);          // throws ProtocolError on unknown elevator id
-    Response onRequest(const Request& r);          // final; updates the chosen CarModel
+    void configure(const SimulationConfig& cfg);   // resets all cars to initialFloor, idle, empty
+    bool configured() const;
+    void onState(const ElevatorState& s);          // ProtocolError on an unknown elevator id
+    Response onRequest(const Request& r);          // final; adds r to the chosen CarModel
+    std::vector<Candidate> evaluate(const Request& r) const;   // cars that serve src and dst (contract §13.8)
     const std::vector<CarModel>& cars() const;
-private:
-    std::vector<std::size_t> candidates(const Request& r) const;   // serve src and dst (§13.8)
-    std::vector<bool> roomFlags(const Request& r, const std::vector<std::size_t>& c) const;
+    const Strategy& strategy() const;
 };
 ```
 
-If no car has room, the strategy still chooses among all candidates (problem definition §1.3).
+- `onRequest` throws `ProtocolError` if `src == dst` or no car serves both floors (contract §13.6).
+- **Room** (`hasRoom`): `personsAtPickup ≤ max_persons` and `personsAtPickup · 80 kg ≤ max_weight_kg`. If the sensors
+  report more persons or kg than the model's riders, the extra is added (it is assumed to still be on board).
+  If no car has room, `chooseCar` chooses among all candidates (problem definition §1.3).
 
-### 3.3.6 `json_codec.h`, `ProtocolHandler`
+### 3.3.7 `json_codec.h`, `ProtocolHandler` (implemented)
 
 ```cpp
-struct ProtocolError : std::runtime_error { using runtime_error::runtime_error; };
-
-SimulationConfig parseConfig(JsonObjectConst body);
-Request          parseRequest(JsonObjectConst body);
-ElevatorState    parseState(JsonObjectConst body);
+SimulationConfig parseConfig(JsonVariantConst body);
+Request          parseRequest(JsonVariantConst body);
+ElevatorState    parseState(JsonVariantConst body);
 std::string      encodeResponse(const Response&);     // {"type":"response","body":{...}}
 std::string      encodeAck();                         // {"type":"ack"}
 std::string      encodeError(const std::string& msg); // {"type":"error","body":{"message":...}}
@@ -601,15 +676,20 @@ public:
 };
 ```
 
-Unknown keys in a body are rejected (contract: no extra keys). Messages other than `config` before the first `config` → `error`.
+Parsing is as strict as the schema: required keys, types (an integer field rejects `0.5`, a number field rejects a
+string), ranges, no extra keys, plus the contract §13 rules 1–5 and 7. Messages other than `config` before the first
+`config` → `error`. The replies match the Python reference `simulator/fake_allocator_host.py`.
+ArduinoJson is patched to parse every decimal as `double` (see `allocator/third_party/README.md`).
 
-### 3.3.7 Hosts
+### 3.3.8 Hosts
 
-- **`pc_host`**: `allocator_host --port 5555 --strategy marginal`. Single TCP client at a time, reads lines, replies.
-  Winsock on Windows, BSD sockets elsewhere (small `#ifdef` wrapper `socket_io.h`).
-- **`esp32`**: `setup()` connects to WiFi (credentials in `include/secrets.h`, git-ignored; `secrets.example.h` committed),
-  starts `WiFiServer(5555)`; `loop()` reads `\n`-terminated lines into `ProtocolHandler`. Strategy fixed at compile time.
-  `JsonDocument` capacity sized for the largest expected config (checked on PC in a test).
+- **`pc_host`** (implemented): `allocator_host [--port 5555] [--strategy marginal|nearest] [--bind 127.0.0.1]`.
+  One TCP client at a time, each with a fresh core; reads lines, replies to each. Winsock on Windows, BSD sockets
+  elsewhere (`#ifdef` in `main.cpp`). On disconnect it prints the number of unexplained state reports to stderr.
+- **`esp32`** (step 11): `setup()` connects to WiFi (credentials in `include/secrets.h`, git-ignored;
+  `secrets.example.h` committed), starts `WiFiServer(5555)`; `loop()` reads `\n`-terminated lines into
+  `ProtocolHandler`. Strategy fixed at compile time. `JsonDocument` capacity sized for the largest expected config
+  (checked on PC in a test).
 
 ---
 
@@ -635,7 +715,7 @@ Smaller differences are below the noise of random boarding times and do not matt
 
 For `NearestCar` the main score is an integer distance, so step 2 keeps only exact ties.
 
-Cars without room (`hasRoom == false`) are considered only if no car has room (§3.3.5); the same rule then applies to them.
+Cars without room (`hasRoom == false`) are considered only if no car has room (§3.3.6); the same rule then applies to them.
 
 ---
 

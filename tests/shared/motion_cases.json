@@ -1,0 +1,197 @@
+{
+  "description": "Trapezoidal travel time (problem definition 1.2), starting and ending at rest. Generated once from simulator/motion.py travel_time(). Read by the Python tests and the C++ tests (allocator/tests/test_motion.cpp); both must match within 1e-9.",
+  "cases": [
+    {
+      "distance": 0,
+      "v_max": 1.0,
+      "accel": 0.5,
+      "expected": 0.0
+    },
+    {
+      "distance": 0.5,
+      "v_max": 1.0,
+      "accel": 0.5,
+      "expected": 2.0
+    },
+    {
+      "distance": 1,
+      "v_max": 1.0,
+      "accel": 0.5,
+      "expected": 2.828427124746
+    },
+    {
+      "distance": 2,
+      "v_max": 1.0,
+      "accel": 0.5,
+      "expected": 4.0
+    },
+    {
+      "distance": 3,
+      "v_max": 1.0,
+      "accel": 0.5,
+      "expected": 5.0
+    },
+    {
+      "distance": 7,
+      "v_max": 1.0,
+      "accel": 0.5,
+      "expected": 9.0
+    },
+    {
+      "distance": 20,
+      "v_max": 1.0,
+      "accel": 0.5,
+      "expected": 22.0
+    },
+    {
+      "distance": 45,
+      "v_max": 1.0,
+      "accel": 0.5,
+      "expected": 47.0
+    },
+    {
+      "distance": 0,
+      "v_max": 0.8,
+      "accel": 0.3,
+      "expected": 0.0
+    },
+    {
+      "distance": 0.5,
+      "v_max": 0.8,
+      "accel": 0.3,
+      "expected": 2.581988897472
+    },
+    {
+      "distance": 1,
+      "v_max": 0.8,
+      "accel": 0.3,
+      "expected": 3.651483716701
+    },
+    {
+      "distance": 2,
+      "v_max": 0.8,
+      "accel": 0.3,
+      "expected": 5.163977794943
+    },
+    {
+      "distance": 3,
+      "v_max": 0.8,
+      "accel": 0.3,
+      "expected": 6.416666666667
+    },
+    {
+      "distance": 7,
+      "v_max": 0.8,
+      "accel": 0.3,
+      "expected": 11.416666666667
+    },
+    {
+      "distance": 20,
+      "v_max": 0.8,
+      "accel": 0.3,
+      "expected": 27.666666666667
+    },
+    {
+      "distance": 45,
+      "v_max": 0.8,
+      "accel": 0.3,
+      "expected": 58.916666666667
+    },
+    {
+      "distance": 0,
+      "v_max": 1.2,
+      "accel": 0.4,
+      "expected": 0.0
+    },
+    {
+      "distance": 0.5,
+      "v_max": 1.2,
+      "accel": 0.4,
+      "expected": 2.2360679775
+    },
+    {
+      "distance": 1,
+      "v_max": 1.2,
+      "accel": 0.4,
+      "expected": 3.162277660168
+    },
+    {
+      "distance": 2,
+      "v_max": 1.2,
+      "accel": 0.4,
+      "expected": 4.472135955
+    },
+    {
+      "distance": 3,
+      "v_max": 1.2,
+      "accel": 0.4,
+      "expected": 5.477225575052
+    },
+    {
+      "distance": 7,
+      "v_max": 1.2,
+      "accel": 0.4,
+      "expected": 8.833333333333
+    },
+    {
+      "distance": 20,
+      "v_max": 1.2,
+      "accel": 0.4,
+      "expected": 19.666666666667
+    },
+    {
+      "distance": 45,
+      "v_max": 1.2,
+      "accel": 0.4,
+      "expected": 40.5
+    },
+    {
+      "distance": 0,
+      "v_max": 2.5,
+      "accel": 1.0,
+      "expected": 0.0
+    },
+    {
+      "distance": 0.5,
+      "v_max": 2.5,
+      "accel": 1.0,
+      "expected": 1.414213562373
+    },
+    {
+      "distance": 1,
+      "v_max": 2.5,
+      "accel": 1.0,
+      "expected": 2.0
+    },
+    {
+      "distance": 2,
+      "v_max": 2.5,
+      "accel": 1.0,
+      "expected": 2.828427124746
+    },
+    {
+      "distance": 3,
+      "v_max": 2.5,
+      "accel": 1.0,
+      "expected": 3.464101615138
+    },
+    {
+      "distance": 7,
+      "v_max": 2.5,
+      "accel": 1.0,
+      "expected": 5.3
+    },
+    {
+      "distance": 20,
+      "v_max": 2.5,
+      "accel": 1.0,
+      "expected": 10.5
+    },
+    {
+      "distance": 45,
+      "v_max": 2.5,
+      "accel": 1.0,
+      "expected": 20.5
+    }
+  ]
+}
