@@ -2,6 +2,28 @@
 
 All names and units follow the class contract (`CONTRACT.md`). Team choices that the contract leaves open are in `docs/00_decisions.md`.
 
+## 1.0 The problem in short
+
+**In words.** A building has several elevators. Passengers arrive over time; each one enters a destination floor
+at the hall panel (Destination Dispatch). The moment a request arrives, the system must assign it to one elevator,
+and the assignment is final. The future requests are unknown. Choose the assignments so that passengers reach their
+destination as fast as possible on average, i.e. minimize the time from the call until arrival at the destination.
+
+**Formally.** (symbols are defined in §1.1–§1.7)
+
+- **Given:** the floors $F$; the cars $E$ with their parameters $F_e, f_e^0, C_e, K_e, v_e, a_e, t^{open}_e, t^{close}_e, b_e$ (§1.1);
+  the motion and stop model (§1.2); a stream of requests $r_i = (t_i, s_i, d_i)$, $i = 1..n$, revealed online in order of $t_i$.
+- **Decide:** for each request, at time $t_i$, a car $a_i \in E_i^{ok}$ (§1.3).
+- **Minimize:** the sum of total times (§1.6)
+  $$\min_{a_1,\dots,a_n} \sum_{i=1}^{n} T_i = \sum_{i=1}^{n} \big(A_i - t_i\big)$$
+  where $A_i$ is the time passenger $i$ arrives at $d_i$ (`DROPOFF`), which depends on all the assignments.
+- **Subject to:** floors served, capacity, assignment, causality, physics, the car movement rules and the online
+  condition (§1.7).
+
+This is an **online** problem: $a_i$ may use only what is known at $t_i$ (requests with $t_j \le t_i$ and the cars'
+current state). The allocator does not choose the stop order; the cars follow fixed rules (§1.7, item 6). Section 1.8
+explains why it is solved with a heuristic.
+
 ## 1.1 Setting
 
 **Building**
@@ -104,7 +126,7 @@ Secondary metrics (reported, not optimized directly, used to detect unfair solut
 3. **Assignment**: passenger $i$ boards only car $a_i$, only at $s_i$, and exits only at $d_i$.
 4. **Causality**: $P_i \ge t_i$ and $A_i > P_i$.
 5. **Physics**: travel and stop times follow §1.2.
-6. **Direction rule (collective control)**: a car keeps its direction while it has stops ahead in that direction and reverses only when none are left. A passenger boards only if the car will go towards $d_i$ next (or the car is idle).
+6. **Car movement rules (collective control)**: a car keeps its direction while it has stops ahead in that direction and reverses only when none are left. A passenger boards only if the car will go towards $d_i$ next (or the car is idle). A moving car does not change its target: it stops at the floor it set off for, and calls that appear on the way are served from there. The full rules R1–R7 are in `docs/03_low_level_design.md` §3.1.
 7. **Online**: $a_i$ depends only on information known at time $t_i$.
 
 ## 1.8 Why a heuristic is needed
