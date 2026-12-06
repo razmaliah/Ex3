@@ -75,8 +75,19 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
 - **Evening (`down_peak`)** = morning trips reversed. **`lunch`** = half morning, half evening trips.
   **`mixed`** = morning → lunch → evening, one third of the duration each.
 
+## C++ allocator
+- Libraries are single headers vendored in `allocator/third_party/` (no download at build time):
+  ArduinoJson 7.4.2 (JSON, works on PC and ESP32) and doctest 2.4.12 (unit tests), both MIT.
+- ArduinoJson has **one local patch**: every decimal is parsed as `double`. Unpatched, short decimals such as
+  `0.3` or `3599.99` are stored as `float` and times drift by up to 1e-4 s from the simulator's. Details and the
+  test that guards it: `allocator/third_party/README.md`.
+- The allocator learns what happened in a car only from `ElevatorState` (floor, queue, persons). Its `CarModel`
+  explains each report by replaying the same car rules (LLD §3.3.4). Reports it cannot explain are counted, and the
+  PC host prints the count; with our simulator it is 0.
+
 ## Testing (details in docs/04_testing_strategy.md)
 - New code comes with its tests; a PR is merged only when all tests pass.
-- CI with GitHub Actions on every PR and push to `main` (Python now, C++ when it exists).
+- CI with GitHub Actions on every PR and push to `main`: a Python job and a C++ job (build, unit tests, and the
+  simulator against the real C++ host).
 - Regression tolerance: 1 % of the average total time. Coverage target: 80 % (informational).
 - These are starting values; change them here if experience shows they don't fit.

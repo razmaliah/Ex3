@@ -35,7 +35,13 @@ def _check(args: argparse.Namespace) -> int:
     config = ConfigLoader().load(args.config)
     requests = read_requests_csv(args.requests, config.building)
     events = read_output_csv(args.output)
-    links = read_links_csv(args.links) if args.links else {}
+    links_path = args.links
+    if links_path is None:                       # the file `run` writes next to the output, if it is there
+        default = args.output.with_suffix(".links.csv")
+        if default.exists():
+            links_path = default
+            print(f"using links {links_path}")
+    links = read_links_csv(links_path) if links_path else {}
     report = check_run(config, requests, events, links, tolerance_s=args.tolerance)
     print(report.summary())
     return 0 if report.ok else 1
@@ -153,7 +159,8 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--config", type=Path, required=True)
     c.add_argument("--requests", type=Path, required=True)
     c.add_argument("--output", type=Path, required=True)
-    c.add_argument("--links", type=Path, help="links.csv (re-requests → original request)")
+    c.add_argument("--links", type=Path,
+                   help="links.csv (re-requests → original request); default: <output>.links.csv if it exists")
     c.add_argument("--tolerance", type=float, default=0.1, help="time slack in seconds (default 0.1 = dt)")
     c.set_defaults(func=_check)
 

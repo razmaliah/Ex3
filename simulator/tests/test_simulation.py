@@ -189,3 +189,23 @@ def test_cli_run_reports_unreachable_allocator(tmp_path, capsys):
     code = main(["run", "--config", str(EXAMPLE), "--requests", str(tmp_path / "requests.csv"),
                  "--out", str(tmp_path / "output.csv"), "--allocator", f"127.0.0.1:{port}"])
     assert code == 1 and "cannot connect" in capsys.readouterr().err
+
+
+def test_cli_check_finds_the_links_file_next_to_the_output(tmp_path, capsys):
+    """`run` writes <out>.links.csv; `check` must use it without --links, or re-requests look unknown."""
+    raw = _raw(std=0, e1_max_persons=1)
+    reqs = [Request(0.0, "R1", 0, 5), Request(0.0, "R2", 0, 5)]
+    config_path, req_path, out_path = tmp_path / "config.json", tmp_path / "requests.csv", tmp_path / "out.csv"
+    config_path.write_text(json.dumps(raw), encoding="utf-8")
+    write_requests_csv(req_path, reqs)
+    config = ConfigLoader().from_dict(raw)
+    with OutputWriter(out_path, out_path.with_suffix(".links.csv")) as out:
+        Simulation(config, reqs, FirstFitAllocator(), out).run()
+    assert out_path.with_suffix(".links.csv").read_text(encoding="utf-8").count("R2-2") == 1
+
+    args = ["check", "--config", str(config_path), "--requests", str(req_path), "--output", str(out_path)]
+    assert main(args) == 0
+    assert "OK" in capsys.readouterr().out
+
+    out_path.with_suffix(".links.csv").unlink()      # without the links the re-request is unknown
+    assert main(args) == 1
