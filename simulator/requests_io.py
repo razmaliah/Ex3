@@ -38,6 +38,7 @@ class Request:
 
 
 def write_requests_csv(path: Path | str, requests: Iterable[Request]) -> None:
+    Path(path).parent.mkdir(parents=True, exist_ok=True)      # e.g. results/ on a fresh checkout
     rows = sorted(requests)
     with open(path, "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, lineterminator="\n")

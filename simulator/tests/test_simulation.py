@@ -209,3 +209,13 @@ def test_cli_check_finds_the_links_file_next_to_the_output(tmp_path, capsys):
 
     out_path.with_suffix(".links.csv").unlink()      # without the links the re-request is unknown
     assert main(args) == 1
+
+
+def test_cli_creates_missing_output_folders(tmp_path, capsys):
+    """generate / run write into folders that do not exist yet (e.g. results/ on a fresh checkout)."""
+    req = tmp_path / "new" / "requests.csv"
+    out = tmp_path / "deeper" / "still" / "out.csv"
+    assert main(["generate", "--config", str(EXAMPLE), "--out", str(req), "--duration", "120"]) == 0
+    assert main(["run", "--config", str(EXAMPLE), "--requests", str(req), "--out", str(out),
+                 "--allocator", "first-fit"]) == 0
+    assert out.exists() and out.with_suffix(".links.csv").exists()

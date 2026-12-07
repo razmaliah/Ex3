@@ -36,6 +36,7 @@ class Event:
 
 
 def write_output_csv(path: Path | str, events: list[Event]) -> None:
+    Path(path).parent.mkdir(parents=True, exist_ok=True)      # e.g. results/ on a fresh checkout
     with open(path, "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, lineterminator="\n")
         w.writerow(OUTPUT_HEADER)
@@ -57,6 +58,7 @@ def read_output_csv(path: Path | str) -> list[Event]:
 
 
 def write_links_csv(path: Path | str, links: dict[str, str]) -> None:
+    Path(path).parent.mkdir(parents=True, exist_ok=True)      # e.g. results/ on a fresh checkout
     with open(path, "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, lineterminator="\n")
         w.writerow(LINKS_HEADER)
