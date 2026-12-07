@@ -739,7 +739,8 @@ each criterion is used only if all previous ones are tied.
 | 3 | Fewer passengers assigned to the car (waiting + riding) | spreads load, helps future passengers |
 | 4 | Earlier in config order | always decides → deterministic, reproducible runs |
 
-**Tolerance:** `kTieToleranceS = 0.5` s (a starting value; may be tuned in experiments).
+**Tolerance:** `kTieToleranceS = 0.5` s (checked against 0 and 2 s in the experiments, see
+`results/experiments/tie_tolerance.md`; the results barely change, so 0.5 s stays).
 Smaller differences are below the noise of random boarding times and do not matter to a passenger.
 
 **How to apply the tolerance** (avoids the non-transitive "a ≈ b, b ≈ c, but a ≉ c" trap):

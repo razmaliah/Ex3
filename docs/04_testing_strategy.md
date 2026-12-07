@@ -124,7 +124,9 @@ The plan is `config/experiments.json` and is run with `python -m simulator exper
 paired: every strategy gets the same requests for a given scenario and seed, and `summary.md` reports, besides
 mean ± std, in how many seeds `MarginalCost` beat `NearestCar`. The invariant checker runs on every run, and the
 command fails if any run has a violation. Results are committed in `results/experiments/` (not the per-run files).
-Status: all of the above except the tie-tolerance sensitivity, which needs a `--tie-tolerance` flag in the C++ host.
+Status: all done. The tie-tolerance sensitivity was run by building the host three times (0 / 0.5 / 2 s,
+MarginalCost only); results and how to reproduce are in `results/experiments/tie_tolerance.md`. The result is
+not sensitive to it (mean change under 0.2 %), so the value stays 0.5 s.
 
 One sanity test is pass/fail: on a medium `up_peak` run, `MarginalCost` average total time must not be
 worse than `NearestCar`. If it is, something is wrong in the cost estimate.

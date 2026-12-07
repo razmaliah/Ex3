@@ -60,7 +60,8 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
   `random.Random(seed * 1000 + car_index)` for boarding times. The allocator uses `boarding_time_s.mean` only.
 - **Tie-breaking between cars** (details in `docs/03_low_level_design.md` §3.4): main score within
   `0.5` s of the best → earlier pickup of the new passenger → fewer assigned passengers → config order.
-  The 0.5 s tolerance is a starting value and may be tuned.
+  The 0.5 s tolerance was checked in the experiments against 0 and 2 s (`results/experiments/tie_tolerance.md`):
+  the average total time changes by less than 0.2 %, and 2 s is slightly worse, so we keep 0.5 s.
 - **Request generator parameters**: the contract config describes only the building and seed. Traffic parameters
   (duration, arrival rate, traffic profile) are generator inputs of our own (CLI args / separate file), not added to the contract.
 
