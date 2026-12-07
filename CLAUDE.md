@@ -34,7 +34,7 @@ Deliverables (ToDo items from the assignment):
 
 ## Tech stack (summary, details in docs/00_decisions.md)
 - Python: simulator, request generator, GUI (pygame + matplotlib).
-- C++: allocation algorithm, portable core + PC host (TCP) + ESP32 wrapper (we have a board since 2026-12-07; experiments still run on the PC host).
+- C++: allocation algorithm, portable core + PC host (TCP) + ESP32 wrapper (board: Waveshare ESP32-C6-Zero, since 2026-12-07; experiments still run on the PC host).
 - Docs and code in English.
 
 ## Testing (details in docs/04_testing_strategy.md)

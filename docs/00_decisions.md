@@ -19,6 +19,15 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
 ## Hardware
 - At first we had no ESP32 board, so the design was made ready for one without it. **We got a board on
   2026-12-07**, so step 11 is tested on real hardware (testing strategy §4.10).
+- **Board: Waveshare ESP32-C6-Zero** (ESP32-C6, 4 MB flash). What matters for us:
+  - **RISC-V single core, no FPU**: `double` math is done in software. Still IEEE-754, so decisions should match
+    the PC host exactly; it is only slower, which lock-step timing hides.
+  - **WiFi 2.4 GHz only** (WiFi 6). Use a 2.4 GHz network, e.g. a phone hotspot; university networks with a login
+    page or WPA2-Enterprise (eduroam) will not work. PC and board must be on the same network.
+  - **USB-C is the chip's own USB** (no USB-to-serial chip): to see `Serial` output, build with
+    `-DARDUINO_USB_CDC_ON_BOOT=1`. If flashing hangs on "Connecting...", hold BOOT while plugging in.
+  - The ESP32-C6 needs Arduino core 3.x. The official PlatformIO `espressif32` platform may not offer that for the C6;
+    if so, use the community `pioarduino` platform with `board = esp32-c6-devkitc-1` (same chip, 4 MB flash).
 - The C++ allocation core is **plain portable C++** (no Arduino/ESP headers), with two thin wrappers:
   - **PC host**: a local program the simulator connects to over TCP. Used for development, tests and experiments.
   - **ESP32 firmware**: the same core behind a WiFi TCP server on the board (step 11).

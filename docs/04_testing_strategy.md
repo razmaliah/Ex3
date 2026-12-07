@@ -133,7 +133,8 @@ worse than `NearestCar`. If it is, something is wrong in the cost estimate.
 
 ## 4.10 ESP32
 
-We have a board (since 2026-12-07). The checks, from cheapest to the real thing:
+We have a board (Waveshare ESP32-C6-Zero, since 2026-12-07; notes in decisions "Hardware"). The checks, from
+cheapest to the real thing:
 
 1. **Compiles**: `pio run` in `allocator/esp32/` (can also run in CI, no board needed).
 2. **Fits in memory** (PC test, no board): the largest expected config goes through the same `ProtocolHandler`

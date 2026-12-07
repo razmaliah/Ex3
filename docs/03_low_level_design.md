@@ -729,9 +729,10 @@ ArduinoJson is patched to parse every decimal as `double` (see `allocator/third_
 - **`pc_host`** (implemented): `allocator_host [--port 5555] [--strategy marginal|nearest] [--bind 127.0.0.1]`.
   One TCP client at a time, each with a fresh core; reads lines, replies to each. Winsock on Windows, BSD sockets
   elsewhere (`#ifdef` in `main.cpp`). On disconnect it prints the number of unexplained state reports to stderr.
-- **`esp32`** (step 11): `setup()` connects to WiFi (credentials in `include/secrets.h`, git-ignored;
+- **`esp32`** (step 11, board: Waveshare ESP32-C6-Zero, see decisions "Hardware"): `setup()` connects to WiFi (credentials in `include/secrets.h`, git-ignored;
   `secrets.example.h` committed), starts `WiFiServer(5555)`; `loop()` reads `\n`-terminated lines into
-  `ProtocolHandler`. Strategy fixed at compile time. `JsonDocument` capacity sized for the largest expected config
+  `ProtocolHandler`. Prints its IP on `Serial` (USB CDC) once connected, and free heap after each `configure`
+  (testing strategy §4.10). Strategy fixed at compile time. `JsonDocument` capacity sized for the largest expected config
   (checked on PC in a test).
 
 ---
