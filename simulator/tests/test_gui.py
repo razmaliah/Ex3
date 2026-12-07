@@ -13,6 +13,7 @@ from simulator.__main__ import main  # noqa: E402
 from simulator.allocator_client import FirstFitAllocator  # noqa: E402
 from simulator.car import Car, CarPhase, Passenger  # noqa: E402
 from simulator.config import REPO_ROOT, ConfigLoader  # noqa: E402
+from simulator.events import EventKind  # noqa: E402
 from simulator.generator import RequestGenerator, TrafficParams  # noqa: E402
 from simulator.gui import Layout, SimulationView  # noqa: E402
 from simulator.output import OutputWriter  # noqa: E402
@@ -50,8 +51,19 @@ def test_layout_geometry(config):
     assert 16 <= L.floor_h <= 40 and L.height <= 900
     shafts = [L.shaft_x(i) for i in range(len(config.building.elevators))]
     assert shafts[1] - shafts[0] >= L.SHAFT_W + L.WAIT_W                # no overlap
-    assert shafts[-1] + L.SHAFT_W <= L.width - L.MARGIN
+    assert shafts[-1] + L.SHAFT_W + L.GAP <= L.panel_x                  # side panel right of the shafts
+    assert L.panel_x + L.PANEL_W <= L.width - L.MARGIN
     assert L.floor_top_y(floors[-1]) >= L.HEADER
+
+
+def test_low_building_still_fits_the_side_panel(config):
+    raw = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    raw["building"]["floors"] = {"min": 0, "max": 3}
+    raw["building"]["metadata"]["lobby_floor"] = 0
+    raw["building"]["elevators"] = [dict(raw["building"]["elevators"][0], floors={"min": 0, "max": 3})]
+    L = Layout(ConfigLoader().from_dict(raw).building)
+    needed = (3 * (L.LINE_H + 12) + (L.ASSIGN_LINES + 1 + 1 + L.LEGEND_LINES) * L.LINE_H)
+    assert L.height - L.HEADER - L.FOOTER >= needed
 
 
 def test_tall_building_floors_stay_readable(config):
@@ -91,6 +103,15 @@ def test_closing_the_window_stops_the_run(config, requests, view):
     assert result.end_time == pytest.approx(0.1)          # stopped after the first tick
 
 
+def test_assignments_are_listed_newest_last(config, view):
+    sim = Simulation(config, [Request(0.0, "R1", 0, 12), Request(0.0, "R2", 15, 10)], FirstFitAllocator(),
+                     OutputWriter(), observer=view)
+    sim.step()
+    assert [(e.request_id, e.elevator_id) for e in view._assigned] == [("R1", "E1"), ("R2", "E1")]
+    assert all(e.kind is EventKind.ASSIGN for e in view._assigned)
+    assert not view._recent                                # PICKUP / DROPOFF go to the footer list
+
+
 def test_speed_keys(config):
     v = SimulationView(config.building, speed=8)
     try:
@@ -116,3 +137,12 @@ def test_cli_run_with_gui(tmp_path, capsys, requests):
     code = main(["run", "--config", str(EXAMPLE), "--requests", str(tmp_path / "requests.csv"),
                  "--out", str(tmp_path / "output.csv"), "--allocator", "first-fit", "--gui", "--speed", "0"])
     assert code == 0 and "OK" in capsys.readouterr().out
+
+
+def test_allocator_label_for_each_way_of_running():
+    from argparse import Namespace
+    from simulator.__main__ import _allocator_label
+    assert _allocator_label(Namespace(launch="host.exe", strategy="nearest", allocator=None)) == "NearestCar (C++ host)"
+    assert _allocator_label(Namespace(launch="host.exe", strategy="marginal", allocator=None)) ==         "MarginalCost (C++ host)"
+    assert _allocator_label(Namespace(launch=None, strategy="marginal", allocator="first-fit")) ==         "first-fit (Python fake)"
+    assert _allocator_label(Namespace(launch=None, strategy="marginal", allocator="10.0.0.7:5555")) ==         "allocator at 10.0.0.7:5555"

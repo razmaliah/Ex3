@@ -55,7 +55,9 @@ Once the host is built, `pytest` also runs the end-to-end tests against it (`sim
    .\.venv\Scripts\python -m simulator run --config config/example.config.json --requests results/requests.csv --out results/marginal.csv --launch allocator\build\allocator_host.exe --strategy marginal
    ```
 
-   Add `--gui` to watch the run live. Without a C++ build, `--allocator first-fit` uses a simple in-process fake.
+   Add `--gui` to watch the run live: the shafts on the left, and on the right the latest assignments
+   (which car each request was given), every car's planned stops, and a legend
+   ([screenshot](docs/images/gui_example.png)). Keys: space = pause, ↑ / ↓ = faster / slower, Esc = stop. Without a C++ build, `--allocator first-fit` uses a simple in-process fake.
    To run the host yourself: `allocator\build\allocator_host.exe --port 5555 --strategy nearest`, then
    `python -m simulator run ... --allocator 127.0.0.1:5555`.
 

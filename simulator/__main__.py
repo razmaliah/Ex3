@@ -58,6 +58,16 @@ def _make_allocator(args: argparse.Namespace):
     return TcpAllocatorClient(host or "127.0.0.1", int(port))
 
 
+def _allocator_label(args: argparse.Namespace) -> str:
+    """Which allocator a run uses, for the GUI header."""
+    if args.launch:
+        names = {"marginal": "MarginalCost", "nearest": "NearestCar"}
+        return f"{names.get(args.strategy, args.strategy)} (C++ host)"
+    if args.allocator == "first-fit":
+        return "first-fit (Python fake)"
+    return f"allocator at {args.allocator}"
+
+
 def _run(args: argparse.Namespace) -> int:
     from simulator.allocator_client import AllocatorError
     from simulator.output import OutputWriter
@@ -68,7 +78,7 @@ def _run(args: argparse.Namespace) -> int:
     view = None
     if args.gui:
         from simulator.gui import SimulationView
-        view = SimulationView(config.building, speed=args.speed)
+        view = SimulationView(config.building, speed=args.speed, allocator=_allocator_label(args))
     try:
         with _make_allocator(args) as allocator, OutputWriter(args.out, links_path) as out:
             result = Simulation(config, requests, allocator, out, dt=args.dt, max_time_s=args.max_time,
