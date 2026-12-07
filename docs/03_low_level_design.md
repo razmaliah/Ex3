@@ -517,7 +517,7 @@ allocator/
 │   │                      allocator_core.h json_codec.h protocol_handler.h               (implemented)
 │   └── src/               *.cpp                                                          (implemented)
 ├── pc_host/main.cpp       TCP host                                                       (implemented)
-├── esp32/                 platformio.ini, src/main.cpp, include/secrets.example.h        (step 11)
+├── esp32/                 platformio.ini, src/main.cpp, include/secrets.example.h        (implemented)
 └── tests/                 doctest unit tests + the shared cases of tests/shared/         (implemented)
 ```
 
@@ -729,11 +729,15 @@ ArduinoJson is patched to parse every decimal as `double` (see `allocator/third_
 - **`pc_host`** (implemented): `allocator_host [--port 5555] [--strategy marginal|nearest] [--bind 127.0.0.1]`.
   One TCP client at a time, each with a fresh core; reads lines, replies to each. Winsock on Windows, BSD sockets
   elsewhere (`#ifdef` in `main.cpp`). On disconnect it prints the number of unexplained state reports to stderr.
-- **`esp32`** (step 11, board: Waveshare ESP32-C6-Zero, see decisions "Hardware"): `setup()` connects to WiFi (credentials in `include/secrets.h`, git-ignored;
-  `secrets.example.h` committed), starts `WiFiServer(5555)`; `loop()` reads `\n`-terminated lines into
-  `ProtocolHandler`. Prints its IP on `Serial` (USB CDC) once connected, and free heap after each `configure`
-  (testing strategy §4.10). Strategy fixed at compile time. `JsonDocument` capacity sized for the largest expected config
-  (checked on PC in a test).
+- **`esp32`** (implemented; board: Waveshare ESP32-C6-Zero, see decisions "Hardware"): the board counterpart of
+  `pc_host`. `setup()` starts WiFi (credentials in `include/secrets.h`, git-ignored; `secrets.example.h` committed)
+  with modem sleep off. `loop()` starts `WiFiServer(5555)` once WiFi is connected (also when it comes up late) and
+  serves one client at a time with a fresh `AllocatorCore`: `\n`-terminated lines go to `ProtocolHandler`, each
+  reply is sent with **one** `write` (TCP no-delay). Serial (USB CDC) prints the IP (`READY <ip>:5555`), free heap
+  after each `config` and after each client, and the unexplained state reports. Strategy fixed at compile time:
+  PlatformIO envs `marginal` and `nearest`. The build takes `../core/src` directly (`src_dir = ..`), so the board
+  compiles exactly the PC's core. ArduinoJson v7 allocates as needed (no fixed `JsonDocument` capacity); the
+  largest config we use fits easily (results in `results/esp32/summary.md`).
 
 ---
 

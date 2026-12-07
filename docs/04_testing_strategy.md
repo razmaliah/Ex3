@@ -149,8 +149,13 @@ cheapest to the real thing:
 
 Steps 3–5 are manual (they need the board and a WiFi network); their outputs are saved under `results/esp32/`.
 
-Done so far: a WiFi smoke test (`tools/esp32_wifi_test/`) passed on the board: flashing, WiFi, and JSON lines over
-TCP port 5555 with ~18 ms round trips (settings and lessons in decisions "Hardware"). The allocator firmware is next.
+Status (2026-12-07, details in `results/esp32/summary.md`):
+- 1 (compiles), 3 (WiFi run passes the checker), 4 (**byte-identical** to the PC host: 10-min and 30-min high-load
+  scenarios, both strategies, repeated runs) and 5 (free heap returns to the same value after each client) pass.
+- 2 is covered by the real board instead of a PC test: the example config and a 303-request high-load run use
+  ~35 KB of heap out of ~320 KB free.
+- Before the allocator, a WiFi smoke test (`tools/esp32_wifi_test/`) found the settings needed (decisions "Hardware").
+- Not in CI: building the firmware needs a ~2 GB PlatformIO download. Build it locally after changing `allocator/core`.
 
 ## 4.11 Running tests and open decisions
 

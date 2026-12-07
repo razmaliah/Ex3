@@ -1,0 +1,9 @@
+=== Ex3 allocator on ESP32-C6, strategy marginal ===
+[boot] free heap 382748 bytes (min ever 377760)
+READY  <board-ip>:5555  (python -m simulator run ... --allocator <board-ip>:5555)
+[after configure] free heap 319712 bytes (min ever 318784)
+client done: 1949 lines, 2 cars, 0 unexplained state reports
+[after client] free heap 323040 bytes (min ever 288848)
+[after configure] free heap 319708 bytes (min ever 288848)
+client done: 1949 lines, 2 cars, 0 unexplained state reports
+[after client] free heap 323032 bytes (min ever 288848)

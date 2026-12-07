@@ -40,6 +40,32 @@ ctest --test-dir allocator/build --output-on-failure
 This builds `allocator/build/allocator_host(.exe)` (the TCP allocator) and `allocator_tests(.exe)`.
 Once the host is built, `pytest` also runs the end-to-end tests against it (`simulator/tests/test_cpp_allocator.py`).
 
+## Running the allocator on the ESP32 board
+
+The same allocator code runs on our board (Waveshare ESP32-C6-Zero) as a WiFi TCP server. Needs PlatformIO
+(`.\.venv\Scripts\python -m pip install platformio`; the first build downloads ~2 GB of tools) and a **2.4 GHz**
+network that both the PC and the board join, e.g. a phone hotspot (university WiFi does not work).
+
+1. Copy `allocator/esp32/include/secrets.example.h` to `secrets.h` in the same folder and fill in the network
+   (`secrets.h` is git-ignored).
+2. Plug the board in over USB, then build and flash (`marginal` or `nearest`). On Windows, first set short tool
+   paths, because of the 260-character path limit:
+
+   ```powershell
+   $env:PLATFORMIO_CORE_DIR = "C:\pio"; $env:PLATFORMIO_BUILD_DIR = "C:\pio\b"
+   .\.venv\Scripts\pio run -d allocator\esp32 -e marginal -t upload
+   .\.venv\Scripts\pio device monitor -d allocator\esp32
+   ```
+
+   The monitor prints `READY <board-ip>:5555`. Re-flashing is fine as often as needed.
+3. Run the simulator against the board:
+
+   ```powershell
+   .\.venv\Scripts\python -m simulator run --config config/example.config.json --requests results/requests.csv --out results/esp32.csv --allocator <board-ip>:5555
+   ```
+
+The board gives the same output as the PC host, byte for byte (see `results/esp32/summary.md`); it is only slower.
+
 ## Running a simulation
 
 1. **Generate requests** from a config (here 1 hour of morning traffic, 6 people per minute):
