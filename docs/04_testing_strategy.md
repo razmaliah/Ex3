@@ -108,9 +108,12 @@ They find it through the environment variable `ALLOCATOR_HOST`, or in `allocator
 
 - Same `config.json` + `requests.csv` + strategy → **byte-identical** `output.csv`. Tested by running twice.
 - Generator: same seed → identical `requests.csv` (done, step 7).
-- `tests/regression/baseline.json` stores the metrics of a few fixed runs. A test recomputes them and
-  fails if the average total time changes by more than the agreed tolerance (4.11). Intentional changes
-  update the baseline in the same PR, with a sentence explaining why.
+- `tests/regression/baseline.json` stores the metrics of a few fixed runs (3 scenarios x 2 strategies, 10
+  minutes each, with the C++ host). `simulator/tests/test_regression.py` recomputes them and fails if the average
+  total time changes by more than the agreed tolerance (4.11); it runs in the CI C++ job. Intentional changes
+  update the baseline in the same PR (`python -m simulator.tests.test_regression`), with a sentence explaining why.
+- The committed experiment results are a second, larger check: re-running the plan (4.9) reproduces
+  `results/experiments/runs.csv` and `summary.md` byte for byte.
 
 ## 4.9 Quality experiments (not pass/fail)
 
@@ -137,8 +140,10 @@ We have a board (Waveshare ESP32-C6-Zero, since 2026-12-07; notes in decisions "
 cheapest to the real thing:
 
 1. **Compiles**: `pio run` in `allocator/esp32/` (can also run in CI, no board needed).
-2. **Fits in memory** (PC test, no board): the largest expected config goes through the same `ProtocolHandler`
-   with the ESP32 `JsonDocument` size.
+2. **Fits in memory**: ArduinoJson 7's `JsonDocument` grows as needed (there is no fixed capacity to check on
+   the PC), so memory is measured on the board instead: the firmware prints the free heap at boot, after
+   `config` and after each client. Measured: ~35 KB used by a heavy run out of ~320 KB free, no leak over
+   repeated runs (`results/esp32/summary.md`).
 3. **Talks over WiFi**: after flashing, the serial monitor (`pio device monitor`) shows the board's IP;
    `python -m simulator run ... --allocator <esp-ip>:5555` on a short scenario finishes and passes the checker.
 4. **Same decisions as the PC host**: the same `config.json` + `requests.csv` + strategy, once with the PC host and

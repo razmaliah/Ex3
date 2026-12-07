@@ -1,5 +1,5 @@
 # Ex3
-This reposetory contains all files and code for Ex3 in OOP course at Ariel University
+This repository contains all files and code for Ex3 in OOP course at Ariel University
 
 Smart elevator allocation with destination dispatch: a Python building simulator talks over TCP to an allocation
 algorithm written in C++ (the same code runs on an ESP32 board over WiFi). Start with `CLAUDE.md` and `docs/` for the

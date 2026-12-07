@@ -43,7 +43,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: End to end - Python simulator against the C++ host
+      - name: End to end and regression - Python simulator against the C++ host
         run: |
           python -m pip install -r requirements.txt
-          python -m pytest simulator/tests/test_cpp_allocator.py -v
+          python -m pytest simulator/tests/test_cpp_allocator.py simulator/tests/test_regression.py -v

@@ -1,0 +1,36 @@
+{
+  "description": "Regression baseline (testing strategy 4.8): passengers and average total time of fixed runs with the C++ allocator host. Checked by simulator/tests/test_regression.py within 1 %. Regenerate with: python -m simulator.tests.test_regression",
+  "config": "config/example.config.json",
+  "runs": {
+    "up_peak-6": {
+      "nearest": {
+        "n": 64,
+        "avg_total": 102.824
+      },
+      "marginal": {
+        "n": 64,
+        "avg_total": 82.277
+      }
+    },
+    "down_peak-10": {
+      "nearest": {
+        "n": 100,
+        "avg_total": 276.582
+      },
+      "marginal": {
+        "n": 100,
+        "avg_total": 145.893
+      }
+    },
+    "mixed-6-groups": {
+      "nearest": {
+        "n": 80,
+        "avg_total": 127.215
+      },
+      "marginal": {
+        "n": 80,
+        "avg_total": 92.102
+      }
+    }
+  }
+}
