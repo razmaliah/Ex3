@@ -109,6 +109,15 @@ Add `--quick` for a short check (2 seeds, 10 minutes, medium load only); the ful
 On Windows, if the repo is in a deep folder, the per-run paths can pass the 260-character limit: use
 `--out C:\temp\ex3exp` and copy the files (not `runs/`) into `results/experiments/`.
 
+The same command runs any building with its own plan. The second building in the report (4 identical cars, no
+express car; `docs/06_results.md` §6.5):
+
+```powershell
+.\.venv\Scripts\python -m simulator experiment --config config/residence.config.json --plan config/experiments_residence.json --out results/experiments_residence --launch allocator\build\allocator_host.exe
+```
+
+A plan's loads must be named `low`, `medium` and `high`: the charts are drawn per load.
+
 To re-check an `output.csv` against the contract rules:
 
 ```powershell

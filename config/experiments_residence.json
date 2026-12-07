@@ -1,0 +1,11 @@
+{
+  "description": "Second building (docs/06_results.md 6.6b): NearestCar vs MarginalCost on config/residence.config.json - 4 identical cars, no express car, floors -2..30. Same profiles, seeds and duration as experiments.json; loads scaled to the number of cars (per car about the same as in the first building). Every run uses the same requests for both strategies and must pass the invariant checker.",
+  "duration_s": 1800,
+  "seeds": [1, 2, 3, 4, 5],
+  "strategies": ["nearest", "marginal"],
+  "grid": {
+    "profiles": ["uniform", "up_peak", "down_peak", "lunch", "mixed"],
+    "rates_per_min": { "low": 6, "medium": 12, "high": 18 }
+  },
+  "extra_scenarios": []
+}
