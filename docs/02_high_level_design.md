@@ -141,6 +141,7 @@ Ex3/
 ├── config/                     schema, example and experiment configs
 ├── docs/                       design documents (this file, decisions, ...)
 ├── simulator/                  Python package (simulator, generator, GUI, analysis)
+├── tools/esp32_wifi_test/      WiFi + TCP smoke test for the board (known-good PlatformIO settings)
 │   └── tests/                  pytest tests
 ├── allocator/                  C++
 │   ├── core/                   AllocatorCore + ProtocolHandler (portable)

@@ -26,8 +26,22 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
     page or WPA2-Enterprise (eduroam) will not work. PC and board must be on the same network.
   - **USB-C is the chip's own USB** (no USB-to-serial chip): to see `Serial` output, build with
     `-DARDUINO_USB_CDC_ON_BOOT=1`. If flashing hangs on "Connecting...", hold BOOT while plugging in.
-  - The ESP32-C6 needs Arduino core 3.x. The official PlatformIO `espressif32` platform may not offer that for the C6;
-    if so, use the community `pioarduino` platform with `board = esp32-c6-devkitc-1` (same chip, 4 MB flash).
+- **WiFi smoke test (2026-12-07, `tools/esp32_wifi_test/`)**: builds, flashes, joins WiFi, and echoes JSON lines from
+  the PC over TCP port 5555. Known-good settings and what we learned:
+  - The **official** PlatformIO `espressif32` platform works (Arduino core for the C6 included); no `pioarduino` needed.
+    `board = esp32-c6-devkitc-1` **plus `board_upload.flash_size = 4MB`**: that board definition assumes 8 MB, and
+    the C6-Zero then boot-loops with "Detected size(4096k) smaller than ... Probe failed".
+  - Windows path limit again: the C6 libraries have very deep paths, so set `PLATFORMIO_CORE_DIR=C:\pio` (and
+    `PLATFORMIO_BUILD_DIR=C:\pio\b` if the project is in a deep folder). First download is ~2 GB.
+  - Board at boot: 160 MHz, ~383 KB free heap, ~327 KB after WiFi is up. WiFi alone uses 79 % of the default
+    1.25 MB app partition; if the allocator does not fit, use `board_build.partitions = huge_app.csv` (3 MB app).
+  - **Latency (PC → board → PC, one short line, iPhone hotspot)**: 133 ms by default; 88 ms with
+    `WiFi.setSleep(false)`; **18 ms** with also `client.setNoDelay(true)` and **one `write` per reply** (two writes
+    per reply hit Nagle + delayed ACK). The firmware must do all three.
+  - Start the TCP server when WiFi **becomes** connected (check in `loop()`), not only in `setup()`: WiFi may come
+    up late or reconnect after a drop, and otherwise the port refuses connections.
+  - Network: the university WiFi does not work (login page / client isolation); a phone hotspot does
+    (iPhone: turn on "Maximize Compatibility"). PC and board on the same hotspot.
 - The C++ allocation core is **plain portable C++** (no Arduino/ESP headers), with two thin wrappers:
   - **PC host**: a local program the simulator connects to over TCP. Used for development, tests and experiments.
   - **ESP32 firmware**: the same core behind a WiFi TCP server on the board (step 11).

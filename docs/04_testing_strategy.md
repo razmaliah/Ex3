@@ -149,6 +149,9 @@ cheapest to the real thing:
 
 Steps 3–5 are manual (they need the board and a WiFi network); their outputs are saved under `results/esp32/`.
 
+Done so far: a WiFi smoke test (`tools/esp32_wifi_test/`) passed on the board: flashing, WiFi, and JSON lines over
+TCP port 5555 with ~18 ms round trips (settings and lessons in decisions "Hardware"). The allocator firmware is next.
+
 ## 4.11 Running tests and open decisions
 
 ```powershell
