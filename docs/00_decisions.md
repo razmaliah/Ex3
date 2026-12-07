@@ -17,11 +17,42 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
 | Documentation language | English |
 
 ## Hardware
-- We have no ESP32 board and probably won't get one, but the design must be ready for it.
-- Therefore the C++ allocation core is **plain portable C++** (no Arduino/ESP headers), with two thin wrappers:
-  - **PC host**: a local program the simulator connects to over TCP (stands in for the ESP32).
-  - **ESP32 firmware**: the same core behind a WiFi TCP server (written, compiles, not tested on real hardware).
-- The simulator does not know which of the two it is talking to.
+- At first we had no ESP32 board, so the design was made ready for one without it. **We got a board on
+  2026-12-07**, so step 11 is tested on real hardware (testing strategy §4.10).
+- **Board: Waveshare ESP32-C6-Zero** (ESP32-C6, 4 MB flash). What matters for us:
+  - **RISC-V single core, no FPU**: `double` math is done in software. Still IEEE-754, so decisions should match
+    the PC host exactly; it is only slower, which lock-step timing hides.
+  - **WiFi 2.4 GHz only** (WiFi 6). Use a 2.4 GHz network, e.g. a phone hotspot; university networks with a login
+    page or WPA2-Enterprise (eduroam) will not work. PC and board must be on the same network.
+  - **USB-C is the chip's own USB** (no USB-to-serial chip): to see `Serial` output, build with
+    `-DARDUINO_USB_CDC_ON_BOOT=1`. If flashing hangs on "Connecting...", hold BOOT while plugging in.
+- **WiFi smoke test (2026-12-07, `tools/esp32_wifi_test/`)**: builds, flashes, joins WiFi, and echoes JSON lines from
+  the PC over TCP port 5555. Known-good settings and what we learned:
+  - The **official** PlatformIO `espressif32` platform works (Arduino core for the C6 included); no `pioarduino` needed.
+    `board = esp32-c6-devkitc-1` **plus `board_upload.flash_size = 4MB`**: that board definition assumes 8 MB, and
+    the C6-Zero then boot-loops with "Detected size(4096k) smaller than ... Probe failed".
+  - Windows path limit again: the C6 libraries have very deep paths, so set `PLATFORMIO_CORE_DIR=C:\pio` (and
+    `PLATFORMIO_BUILD_DIR=C:\pio\b` if the project is in a deep folder). First download is ~2 GB.
+  - Board at boot: 160 MHz, ~383 KB free heap, ~327 KB after WiFi is up. WiFi alone uses 79 % of the default
+    1.25 MB app partition; if the allocator does not fit, use `board_build.partitions = huge_app.csv` (3 MB app).
+  - **Latency (PC → board → PC, one short line, iPhone hotspot)**: 133 ms by default; 88 ms with
+    `WiFi.setSleep(false)`; **18 ms** with also `client.setNoDelay(true)` and **one `write` per reply** (two writes
+    per reply hit Nagle + delayed ACK). The firmware must do all three.
+  - Start the TCP server when WiFi **becomes** connected (check in `loop()`), not only in `setup()`: WiFi may come
+    up late or reconnect after a drop, and otherwise the port refuses connections.
+  - Network: the university WiFi does not work (login page / client isolation); a phone hotspot does
+    (iPhone: turn on "Maximize Compatibility"). PC and board on the same hotspot.
+- The C++ allocation core is **plain portable C++** (no Arduino/ESP headers), with two thin wrappers:
+  - **PC host**: a local program the simulator connects to over TCP. Used for development, tests and experiments.
+  - **ESP32 firmware**: the same core behind a WiFi TCP server on the board (step 11).
+- The simulator does not know which of the two it is talking to: `--allocator <esp-ip>:5555` instead of `--launch`.
+- **WiFi, not BLE**: the assignment allows either. WiFi keeps the same TCP + JSON-lines protocol as the PC host,
+  so nothing changes on the simulator side; BLE would need a second client and small packets.
+- **Experiments stay on the PC host.** Simulated time is lock-step (the simulator waits for every reply), so the
+  board gives the same decisions, only slower in wall-clock time. The board run is a check that it works and agrees
+  with the PC host, not a source of results.
+- Flashing is not one-time: the firmware can be re-flashed over USB (`pio run -t upload`) as often as needed.
+  WiFi credentials go in `allocator/esp32/include/secrets.h` (git-ignored), so each of us flashes with their own network.
 
 ## Protocol and timing (details in docs/02_high_level_design.md)
 - Messages are wrapped as `{"type": ..., "body": <contract object>}`, one JSON per line, lock-step (send, wait for reply).

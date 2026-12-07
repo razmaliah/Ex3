@@ -73,7 +73,7 @@ Only one of *PC Host* / *ESP32 Firmware* is used in a given run. Both wrap the s
 | **AllocatorCore** | Portable C++ (no Arduino / OS headers). Holds an internal model of every car (floor, stop queue, assigned passengers, estimated load), updates it from its own decisions and corrects it from `ElevatorState` reports. Chooses a car for each `Request` using a pluggable **strategy**: `NearestCar` (baseline) and `MarginalCost` (our method, step 5). |
 | **ProtocolHandler** | Parses one incoming JSON line, checks the message, calls the core, builds the JSON reply. Shared by both hosts. Uses **ArduinoJson** (header-only, works on PC and ESP32). |
 | **PC Host** | Small program: opens a TCP server on `localhost`, passes each line to the ProtocolHandler. Stands in for the ESP32. Strategy chosen by command-line argument. |
-| **ESP32 Firmware** | Connects to WiFi, opens a TCP server, passes each line to the same ProtocolHandler. Written and compiled, not tested on hardware (no board). |
+| **ESP32 Firmware** | Connects to WiFi, opens a TCP server, passes each line to the same ProtocolHandler. Step 11; tested on a real board (testing strategy §4.10). |
 
 ## 2.3 Main data flow (one run)
 
@@ -141,6 +141,7 @@ Ex3/
 ├── config/                     schema, example and experiment configs
 ├── docs/                       design documents (this file, decisions, ...)
 ├── simulator/                  Python package (simulator, generator, GUI, analysis)
+├── tools/esp32_wifi_test/      WiFi + TCP smoke test for the board (known-good PlatformIO settings)
 │   └── tests/                  pytest tests
 ├── allocator/                  C++
 │   ├── core/                   AllocatorCore + ProtocolHandler (portable)
