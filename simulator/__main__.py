@@ -124,6 +124,48 @@ def _analyze(args: argparse.Namespace) -> int:
     return 0
 
 
+def _free_port() -> int:
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _experiment(args: argparse.Namespace) -> int:
+    import json
+    from simulator import experiments as ex
+    from simulator.allocator_client import FirstFitAllocator, TcpAllocatorClient
+    from simulator.charts import plot_experiment_grid, plot_improvement
+    plan = ex.ExperimentPlan.load(args.plan)
+    if args.quick:
+        plan = plan.quick()
+    raw = json.loads(args.config.read_text(encoding="utf-8"))
+    ConfigLoader().from_dict(raw)                                   # fail early on a bad config
+    if args.launch:
+        command = shlex.split(args.launch, posix=(os.name != "nt"))
+        make = lambda strategy: TcpAllocatorClient.launch_local(command, port=_free_port(), strategy=strategy)  # noqa: E731
+    elif args.allocator == "first-fit":
+        print("note: --allocator first-fit ignores the strategy (all strategies give the same result)")
+        make = lambda strategy: FirstFitAllocator()                 # noqa: E731
+    else:
+        print("give --launch <allocator host command> (or --allocator first-fit for a dry run)", file=sys.stderr)
+        return 1
+    n = len(plan.strategies) * len(plan.scenarios) * len(plan.seeds)
+    print(f"{len(plan.scenarios)} scenarios x {len(plan.seeds)} seeds x {len(plan.strategies)} strategies "
+          f"= {n} runs of {plan.duration_s:g} s each")
+    rows = ex.run_plan(plan, raw, make, args.out)
+    ex.write_outputs(rows, args.out)
+    summary = ex.summarize(rows)
+    gains = ex.paired_improvement(rows)
+    plot_experiment_grid(summary, args.out / "avg_total_by_profile.png")
+    if gains:
+        plot_improvement(gains, args.out / "improvement.png")
+    print()
+    print((args.out / "summary.md").read_text(encoding="utf-8"))
+    print(f"wrote runs.csv, summary.csv, summary.md and charts to {args.out}")
+    return 0 if all(r.violations == 0 for r in rows) else 1
+
+
 def _fake_allocator(args: argparse.Namespace) -> int:
     from simulator.fake_allocator_host import FakeAllocatorHost
     host = FakeAllocatorHost(args.host, args.port)
@@ -187,6 +229,16 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("outputs", type=Path, nargs="+", help="output.csv files; <name>.links.csv is used if present")
     a.add_argument("--charts", type=Path, help="directory to write PNG charts into")
     a.set_defaults(func=_analyze)
+
+    x = sub.add_parser("experiment", help="compare strategies over many scenarios and seeds (testing strategy 4.9)")
+    x.add_argument("--config", type=Path, required=True)
+    x.add_argument("--plan", type=Path, default=Path("config/experiments.json"))
+    x.add_argument("--out", type=Path, default=Path("results/experiments"))
+    x.add_argument("--launch", help='allocator host command, e.g. "allocator\\build\\allocator_host.exe"; '
+                                    'started once per strategy')
+    x.add_argument("--allocator", choices=["first-fit"], help="use the in-process fake instead of --launch")
+    x.add_argument("--quick", action="store_true", help="smoke test: 2 seeds, 10 minutes, medium load only")
+    x.set_defaults(func=_experiment)
 
     f = sub.add_parser("fake-allocator", help="Python stand-in for the C++ allocator host (first fit)")
     f.add_argument("--host", default="127.0.0.1")

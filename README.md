@@ -65,6 +65,21 @@ Once the host is built, `pytest` also runs the end-to-end tests against it (`sim
    .\.venv\Scripts\python -m simulator analyze results/nearest.csv results/marginal.csv
    ```
 
+## Running the experiments
+
+`experiment` runs the whole plan in `config/experiments.json` (5 traffic profiles x 3 loads, plus sensitivity
+scenarios, 5 seeds each) for both strategies, on the **same** requests per seed, and checks every run:
+
+```powershell
+.\.venv\Scripts\python -m simulator experiment --config config/example.config.json --launch allocator\build\allocator_host.exe
+```
+
+It writes `runs.csv` (one row per run), `summary.csv`, `summary.md` (the table for the report) and two charts to
+`results/experiments/`. The per-run outputs go to `results/experiments/runs/` and are not committed.
+Add `--quick` for a short check (2 seeds, 10 minutes, medium load only); the full plan takes about a minute.
+On Windows, if the repo is in a deep folder, the per-run paths can pass the 260-character limit: use
+`--out C:\temp\ex3exp` and copy the files (not `runs/`) into `results/experiments/`.
+
 To re-check an `output.csv` against the contract rules:
 
 ```powershell

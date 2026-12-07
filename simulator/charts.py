@@ -117,3 +117,86 @@ def plot_comparison_bars(runs: dict[str, MetricsAnalyzer], out: Path | str) -> N
                  fontweight="bold")
     fig.tight_layout()
     fig.savefig(out)
+
+
+def _style_axes(ax) -> None:
+    ax.set_facecolor(SURFACE)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color(AXIS)
+    ax.tick_params(colors=INK_2, labelsize=8, length=0, pad=4)
+    ax.set_axisbelow(True)
+
+
+@_styled
+def plot_experiment_grid(summary: list[dict], out: Path | str, metric: str = "avg_total") -> None:
+    """Small multiples: one panel per traffic profile, load on x, one bar per strategy (mean, error bar = std).
+
+    `summary` rows come from experiments.summarize(); only grid scenarios named "<profile>-<level>" are drawn.
+    """
+    levels = ["low", "medium", "high"]
+    cells = {}
+    for r in summary:
+        profile, _, level = r["scenario"].rpartition("-")
+        if level in levels and profile:
+            cells[(profile, level, r["strategy"])] = (r[f"{metric}_mean"], r[f"{metric}_std"])
+    profiles = list(dict.fromkeys(p for p, _, _ in cells))
+    strategies = list(dict.fromkeys(s for _, _, s in cells))
+    if not profiles:
+        raise ValueError("no grid scenarios (<profile>-low|medium|high) in the summary")
+    top = max(m + s for m, s in cells.values()) * 1.08
+
+    fig = Figure(figsize=(2.2 * len(profiles) + 0.6, 3.6), dpi=150, facecolor=SURFACE)
+    axes = fig.subplots(1, len(profiles), sharey=True, squeeze=False)[0]
+    width = 0.8 / len(strategies)
+    for ax, profile in zip(axes, profiles):
+        _style_axes(ax)
+        ax.grid(axis="y", color=GRID, linewidth=0.8)
+        for k, strategy in enumerate(strategies):
+            xs, ys, es = [], [], []
+            for i, level in enumerate(levels):
+                if (profile, level, strategy) in cells:
+                    m, s = cells[(profile, level, strategy)]
+                    xs.append(i - 0.4 + width * (k + 0.5)); ys.append(m); es.append(s)
+            ax.bar(xs, ys, width=width, color=_color(k), edgecolor=SURFACE, linewidth=2,
+                   label=strategy if ax is axes[0] else None)
+            ax.errorbar(xs, ys, yerr=es, fmt="none", ecolor=INK_2, elinewidth=1, capsize=2)
+        ax.set_xticks(range(len(levels)), levels)
+        ax.set_title(profile, fontsize=9, color=INK, loc="left")
+        ax.set_ylim(0, top)
+    axes[0].set_ylabel(f"{metric.replace('_', ' ')} (s)", color=INK_2, fontsize=8)
+    fig.legend(frameon=False, fontsize=8, labelcolor=INK, loc="upper right", ncol=len(strategies),
+               bbox_to_anchor=(0.99, 0.99))
+    _header(fig, "Average total time by traffic profile and load",
+            "Mean over seeds; error bar = std. Same passengers for every strategy.")
+    fig.tight_layout(rect=(0, 0, 1, 1 - 0.55 / fig.get_figheight()))
+    fig.savefig(out)
+
+
+@_styled
+def plot_improvement(gains: list[dict], out: Path | str, method: str = "marginal", baseline: str = "nearest") -> None:
+    """One horizontal bar per scenario: % lower average total time of `method` vs `baseline` (paired by seed)."""
+    if not gains:
+        raise ValueError("nothing to plot")
+    names = [g["scenario"] for g in gains][::-1]
+    values = [g["improvement_pct_mean"] for g in gains][::-1]
+    errors = [g["improvement_pct_std"] for g in gains][::-1]
+    fig, ax = _new_figure(7.5, 1.2 + 0.26 * len(gains))
+    ax.grid(axis="x", color=GRID, linewidth=0.8)
+    colors = [SERIES[0] if v >= 0 else SERIES[7] for v in values]
+    ax.barh(range(len(names)), values, height=0.6, color=colors, edgecolor=SURFACE, linewidth=1)
+    ax.errorbar(values, range(len(names)), xerr=errors, fmt="none", ecolor=INK_2, elinewidth=1, capsize=2)
+    ax.axvline(0, color=AXIS, linewidth=1)
+    ax.set_yticks(range(len(names)), names)
+    ax.tick_params(axis="y", labelsize=8, labelcolor=INK)
+    span = max(1.0, max(abs(v) + e for v, e in zip(values, errors)) * 1.25)   # ≥ 1 % even if all are 0
+    ax.set_xlim(min(0, min(v - e for v, e in zip(values, errors)) * 1.25), span)
+    for y, v in enumerate(values):
+        ax.text(v + (span * 0.01 if v >= 0 else -span * 0.01), y + 0.32, f"{v:+.1f}%", fontsize=7, color=INK,
+                ha="left" if v >= 0 else "right", va="center")
+    ax.set_xlabel(f"lower average total time with {method} vs {baseline} (%)", color=INK_2, fontsize=8)
+    _header(fig, f"How much {method} improves on {baseline}",
+            "Positive = passengers arrive sooner. Mean over seeds; error bar = std.")
+    fig.tight_layout(rect=(0, 0, 1, 1 - 0.55 / fig.get_figheight()))
+    fig.savefig(out)
