@@ -91,7 +91,8 @@ size, Windows path limits, and three settings that cut the WiFi round trip from 
 - **The building is near saturation at 10 people/min.** With two cars, one of them express, average total times
   of about 5–7 minutes and many full-car events at high load mean demand is close to what the cars can carry. Both methods
   suffer; MarginalCost still helps, but no allocation rule can create capacity.
-- **MarginalCost makes 3–7 % more stops** than NearestCar. It minimizes passenger time, not stops; if energy or
+- **MarginalCost makes 3–8 % more stops** than NearestCar (by traffic profile, from 3.4 % in `uniform` to 7.6 % in
+  `down_peak`; `results/experiments/runs.csv`). It minimizes passenger time, not stops; if energy or
   wear mattered, the cost would need a term for stops.
 - **Greedy and final**: each passenger is assigned once, when they call, without knowing future calls (the contract
   does not allow changing an assignment). Groups show the cost of this most clearly.
@@ -99,6 +100,9 @@ size, Windows path limits, and three settings that cut the WiFi round trip from 
   may give different gains; the experiment runner accepts any config.
 - **The model is ours.** Boarding times are random, but motion and doors follow the contract's simple model; a real
   elevator has more effects (door re-opening, people who don't board).
+- **No sensors are modeled.** The simulator knows each car's exact position, load and door state; it does not
+  simulate sensors (vibration, door obstruction, load weighing) or faults, so the allocator never sees a noisy
+  reading or a car taken out of service.
 
 ## 6.8 Possible improvements
 
