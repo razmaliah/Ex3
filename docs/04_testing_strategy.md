@@ -130,6 +130,8 @@ command fails if any run has a violation. Results are committed in `results/expe
 Status: all done. The tie-tolerance sensitivity was run by building the host three times (0 / 0.5 / 2 s,
 MarginalCost only); results and how to reproduce are in `results/experiments/tie_tolerance.md`. The result is
 not sensitive to it (mean change under 0.2 %), so the value stays 0.5 s.
+The same grid was also run on a second building (`config/residence.config.json`, 4 identical cars, loads scaled
+per car; plan `config/experiments_residence.json`, results in `results/experiments_residence/`, report §6.5).
 
 One sanity test is pass/fail: on a medium `up_peak` run, `MarginalCost` average total time must not be
 worse than `NearestCar`. If it is, something is wrong in the cost estimate.

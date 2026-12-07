@@ -1,0 +1,15 @@
+{
+  "seed": 42,
+  "building": {
+    "name": "Ariel Residence",
+    "address": "2 Science Park, Ariel",
+    "floors": { "min": -2, "max": 30 },
+    "metadata": { "building_type": "residential", "lobby_floor": 0, "occupants": 1500, "timezone": "Asia/Jerusalem" },
+    "elevators": [
+      { "id": "A1", "floors": { "min": -2, "max": 30 }, "initial_floor": 0,  "max_weight_kg": 1000, "max_persons": 13, "door_open_s": 2.0, "door_close_s": 2.5, "max_speed_floors_per_s": 1.0, "acceleration_floors_per_s2": 0.4, "boarding_time_s": { "mean": 1.2, "std": 0.3, "min": 0.3 } },
+      { "id": "A2", "floors": { "min": -2, "max": 30 }, "initial_floor": 0,  "max_weight_kg": 1000, "max_persons": 13, "door_open_s": 2.0, "door_close_s": 2.5, "max_speed_floors_per_s": 1.0, "acceleration_floors_per_s2": 0.4, "boarding_time_s": { "mean": 1.2, "std": 0.3, "min": 0.3 } },
+      { "id": "A3", "floors": { "min": -2, "max": 30 }, "initial_floor": 10, "max_weight_kg": 1000, "max_persons": 13, "door_open_s": 2.0, "door_close_s": 2.5, "max_speed_floors_per_s": 1.0, "acceleration_floors_per_s2": 0.4, "boarding_time_s": { "mean": 1.2, "std": 0.3, "min": 0.3 } },
+      { "id": "A4", "floors": { "min": -2, "max": 30 }, "initial_floor": 20, "max_weight_kg": 1000, "max_persons": 13, "door_open_s": 2.0, "door_close_s": 2.5, "max_speed_floors_per_s": 1.0, "acceleration_floors_per_s2": 0.4, "boarding_time_s": { "mean": 1.2, "std": 0.3, "min": 0.3 } }
+    ]
+  }
+}
