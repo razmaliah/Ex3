@@ -26,6 +26,8 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
     page or WPA2-Enterprise (eduroam) will not work. PC and board must be on the same network.
   - **USB-C is the chip's own USB** (no USB-to-serial chip): to see `Serial` output, build with
     `-DARDUINO_USB_CDC_ON_BOOT=1`. If flashing hangs on "Connecting...", hold BOOT while plugging in.
+- **Step 11 done (2026-12-07)**: `allocator/esp32` runs the allocator on the board; its output is byte-identical
+  to the PC host for both strategies (`results/esp32/summary.md`). Experiments still run on the PC host.
 - **WiFi smoke test (2026-12-07, `tools/esp32_wifi_test/`)**: builds, flashes, joins WiFi, and echoes JSON lines from
   the PC over TCP port 5555. Known-good settings and what we learned:
   - The **official** PlatformIO `espressif32` platform works (Arduino core for the C6 included); no `pioarduino` needed.
