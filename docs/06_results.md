@@ -39,7 +39,8 @@ Full tables: `results/experiments/summary.md`; per-run data: `results/experiment
 ![Gain per scenario](../results/experiments/improvement.png)
 
 - **MarginalCost is better in every one of the 20 scenarios** (from 6.7 % in `uniform-low` to 46.4 % in
-  `down_peak-high`) and in 99 of the 100 paired runs. The one exception is a tie (133.1 s vs 134.0 s).
+  `down_peak-high`) and in 99 of the 100 paired runs. The one exception is almost a tie: 134.0 s vs 133.1 s, 0.7 % worse
+  (`up_peak-medium-groups`, seed 4).
 - **The tail improves too, not only the mean**: the 95th percentile of total time is 21.7 % lower and the maximum
   wait 24.0 % lower on average. The 95th percentile is worse in only 4 of 100 runs and the maximum wait in 8, so the
   method does not buy a better average by leaving a few passengers waiting much longer.
@@ -90,7 +91,7 @@ size, Windows path limits, and three settings that cut the WiFi round trip from 
 - **The building is near saturation at 10 people/min.** With two cars, one of them express, average total times
   of about 5–7 minutes and many full-car events at high load mean demand is close to what the cars can carry. Both methods
   suffer; MarginalCost still helps, but no allocation rule can create capacity.
-- **MarginalCost makes 4–7 % more stops** than NearestCar. It minimizes passenger time, not stops; if energy or
+- **MarginalCost makes 3–7 % more stops** than NearestCar. It minimizes passenger time, not stops; if energy or
   wear mattered, the cost would need a term for stops.
 - **Greedy and final**: each passenger is assigned once, when they call, without knowing future calls (the contract
   does not allow changing an assignment). Groups show the cost of this most clearly.
