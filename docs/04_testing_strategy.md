@@ -133,8 +133,20 @@ worse than `NearestCar`. If it is, something is wrong in the cost estimate.
 
 ## 4.10 ESP32
 
-No board, so: the firmware must **compile** (`pio run`), and a PC test feeds the largest expected config
-through the same `ProtocolHandler` with the ESP32 `JsonDocument` size, to prove it fits in memory.
+We have a board (since 2026-12-07). The checks, from cheapest to the real thing:
+
+1. **Compiles**: `pio run` in `allocator/esp32/` (can also run in CI, no board needed).
+2. **Fits in memory** (PC test, no board): the largest expected config goes through the same `ProtocolHandler`
+   with the ESP32 `JsonDocument` size.
+3. **Talks over WiFi**: after flashing, the serial monitor (`pio device monitor`) shows the board's IP;
+   `python -m simulator run ... --allocator <esp-ip>:5555` on a short scenario finishes and passes the checker.
+4. **Same decisions as the PC host**: the same `config.json` + `requests.csv` + strategy, once with the PC host and
+   once with the board. Expected: **byte-identical** `output.csv` (same code; the board uses IEEE-754 doubles too).
+   If they differ, the metrics must agree within the regression tolerance (4.11) and both outputs must pass the
+   checker; the difference is then explained in the results.
+5. **Free heap**: the firmware prints free heap after `configure` and after a long run; it must not keep falling.
+
+Steps 3–5 are manual (they need the board and a WiFi network); their outputs are saved under `results/esp32/`.
 
 ## 4.11 Running tests and open decisions
 

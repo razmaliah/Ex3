@@ -17,11 +17,19 @@ Decisions agreed by the team (Raz and Shirel). Update this file whenever a decis
 | Documentation language | English |
 
 ## Hardware
-- We have no ESP32 board and probably won't get one, but the design must be ready for it.
-- Therefore the C++ allocation core is **plain portable C++** (no Arduino/ESP headers), with two thin wrappers:
-  - **PC host**: a local program the simulator connects to over TCP (stands in for the ESP32).
-  - **ESP32 firmware**: the same core behind a WiFi TCP server (written, compiles, not tested on real hardware).
-- The simulator does not know which of the two it is talking to.
+- At first we had no ESP32 board, so the design was made ready for one without it. **We got a board on
+  2026-12-07**, so step 11 is tested on real hardware (testing strategy §4.10).
+- The C++ allocation core is **plain portable C++** (no Arduino/ESP headers), with two thin wrappers:
+  - **PC host**: a local program the simulator connects to over TCP. Used for development, tests and experiments.
+  - **ESP32 firmware**: the same core behind a WiFi TCP server on the board (step 11).
+- The simulator does not know which of the two it is talking to: `--allocator <esp-ip>:5555` instead of `--launch`.
+- **WiFi, not BLE**: the assignment allows either. WiFi keeps the same TCP + JSON-lines protocol as the PC host,
+  so nothing changes on the simulator side; BLE would need a second client and small packets.
+- **Experiments stay on the PC host.** Simulated time is lock-step (the simulator waits for every reply), so the
+  board gives the same decisions, only slower in wall-clock time. The board run is a check that it works and agrees
+  with the PC host, not a source of results.
+- Flashing is not one-time: the firmware can be re-flashed over USB (`pio run -t upload`) as often as needed.
+  WiFi credentials go in `allocator/esp32/include/secrets.h` (git-ignored), so each of us flashes with their own network.
 
 ## Protocol and timing (details in docs/02_high_level_design.md)
 - Messages are wrapped as `{"type": ..., "body": <contract object>}`, one JSON per line, lock-step (send, wait for reply).
