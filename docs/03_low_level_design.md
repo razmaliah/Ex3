@@ -70,7 +70,7 @@ direction board here:
 ```
 simulator/
 ├── __init__.py
-├── __main__.py          CLI: python -m simulator {generate,check,run,analyze}
+├── __main__.py          CLI: python -m simulator {generate,check,run,analyze,experiment,fake-allocator}
 ├── config.py            config dataclasses + ConfigLoader                      (implemented)
 ├── requests_io.py       Request + requests.csv read/write/validate              (implemented)
 ├── generator.py         RequestGenerator                                       (implemented)
@@ -85,6 +85,7 @@ simulator/
 ├── output.py            OutputWriter                                            (implemented)
 ├── metrics.py           MetricsAnalyzer                                         (implemented)
 ├── charts.py            matplotlib charts                                       (implemented)
+├── experiments.py       paired experiment runner (testing strategy §4.9)        (implemented)
 ├── gui.py               pygame live view (Layout + SimulationView)                (implemented)
 ├── palette.py           colors shared by charts and GUI                          (implemented)
 └── tests/
@@ -378,7 +379,38 @@ def percentile(values: list[float], q: float) -> float     # nearest rank
 # charts.py (matplotlib Figure API, no pyplot): PNGs for the report
 def plot_total_time_hist(runs: dict[str, MetricsAnalyzer], out: Path) -> None   # outline per run + mean
 def plot_comparison_bars(runs: dict[str, MetricsAnalyzer], out: Path) -> None   # avg wait + avg ride per run
+def plot_experiment_grid(summary: list[dict], out: Path, metric: str = "avg_total") -> None
+    # one panel per profile, low/medium/high on x, a bar per strategy, error bar = std over seeds
+def plot_improvement(gains: list[dict], out: Path, method: str = "marginal", baseline: str = "nearest") -> None
+    # one horizontal bar per scenario: % lower average total time, error bar = std of the paired gain
 ```
+
+**`experiments.py`** (implemented) runs the §4.9 plan from `config/experiments.json`:
+
+```python
+@dataclass(frozen=True)
+class Scenario:          # name, profile, rate_per_min, lobby_share=0.8, parking_share=0.3, group_prob=0.0
+@dataclass(frozen=True)
+class ExperimentPlan:    # duration_s, seeds, strategies, scenarios
+    @classmethod
+    def load(cls, path) -> "ExperimentPlan"       # the "grid" (profiles x rates) expands to "<profile>-<level>"
+    def quick(self) -> "ExperimentPlan"           # 2 seeds, <= 600 s, medium load only
+@dataclass(frozen=True)
+class RunRow:            # scenario, profile, rate_per_min, seed, strategy, n, avg_total, avg_wait, avg_ride,
+                         # p95_total, max_wait, n_full_car, stops, violations
+def run_plan(plan, raw_config: dict, make_allocator: Callable[[str], AllocatorClient],
+             out_dir, progress=print) -> list[RunRow]
+def summarize(rows) -> list[dict]                 # mean and sample std per (scenario, strategy)
+def paired_improvement(rows, baseline="nearest", method="marginal") -> list[dict]
+def write_outputs(rows, out_dir) -> None          # runs.csv, summary.csv, summary.md
+def read_runs_csv(path) -> list[RunRow]
+```
+
+The runs are **paired**: requests are generated once per (scenario, seed) and every strategy gets the same ones,
+so the difference per seed comes only from the allocator. `make_allocator(strategy)` is called once per
+strategy; `configure` resets it between runs (one host process per strategy, not per run). Every run is checked
+with the invariant checker (§4.5) and its violation count is a column in `runs.csv`. Per-run files go to
+`<out>/runs/<scenario>/seed<k>/` and are not committed (`.gitignore`); only the summaries and charts are.
 
 `metrics.py` and `charts.py` are implemented. Times are counted from the passenger's **first** request (re-requests
 followed through `links.csv`): `wait = PICKUP − first ASSIGN`, `ride = DROPOFF − PICKUP`, `total = wait + ride`.
@@ -441,9 +473,11 @@ python -m simulator run      --config CFG --requests requests.csv [--out output.
                              [--gui] [--speed 10]                        # live pygame view
 python -m simulator fake-allocator [--host 127.0.0.1] [--port 5555]      # Python FirstFit host over TCP
 python -m simulator analyze  output.csv [more.csv ...] [--charts results/]   # uses <name>.links.csv if present
+python -m simulator experiment --config CFG [--plan config/experiments.json] [--out results/experiments]
+                             (--launch "CMD" | --allocator first-fit) [--quick]   # §4.9, exit code 1 on violations
 ```
 
-`generate`, `check`, `run`, `analyze` and `fake-allocator` are implemented. Errors in input files are printed and the exit code is 1.
+`generate`, `check`, `run`, `analyze`, `experiment` and `fake-allocator` are implemented. Errors in input files are printed and the exit code is 1.
 
 ### 3.2.12 `checker.py` (implemented)
 
@@ -714,7 +748,8 @@ each criterion is used only if all previous ones are tied.
 | 3 | Fewer passengers assigned to the car (waiting + riding) | spreads load, helps future passengers |
 | 4 | Earlier in config order | always decides → deterministic, reproducible runs |
 
-**Tolerance:** `kTieToleranceS = 0.5` s (a starting value; may be tuned in experiments).
+**Tolerance:** `kTieToleranceS = 0.5` s (checked against 0 and 2 s in the experiments, see
+`results/experiments/tie_tolerance.md`; the results barely change, so 0.5 s stays).
 Smaller differences are below the noise of random boarding times and do not matter to a passenger.
 
 **How to apply the tolerance** (avoids the non-transitive "a ≈ b, b ≈ c, but a ≉ c" trap):

@@ -1,0 +1,17 @@
+{
+  "description": "Quality experiments for the report (docs/04_testing_strategy.md 4.9): NearestCar vs MarginalCost on every traffic profile and load, several seeds each, plus a sensitivity sweep of the morning traffic mix. Every run uses the same requests for both strategies (paired comparison) and must pass the invariant checker.",
+  "duration_s": 1800,
+  "seeds": [1, 2, 3, 4, 5],
+  "strategies": ["nearest", "marginal"],
+  "grid": {
+    "profiles": ["uniform", "up_peak", "down_peak", "lunch", "mixed"],
+    "rates_per_min": { "low": 3, "medium": 6, "high": 10 }
+  },
+  "extra_scenarios": [
+    { "name": "up_peak-medium-lobby0.6",   "profile": "up_peak", "rate_per_min": 6, "lobby_share": 0.6 },
+    { "name": "up_peak-medium-lobby0.95",  "profile": "up_peak", "rate_per_min": 6, "lobby_share": 0.95 },
+    { "name": "up_peak-medium-parking0",   "profile": "up_peak", "rate_per_min": 6, "parking_share": 0.0 },
+    { "name": "up_peak-medium-parking0.6", "profile": "up_peak", "rate_per_min": 6, "parking_share": 0.6 },
+    { "name": "up_peak-medium-groups",     "profile": "up_peak", "rate_per_min": 6, "group_prob": 0.3 }
+  ]
+}

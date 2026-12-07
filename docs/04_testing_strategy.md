@@ -120,6 +120,14 @@ Run for the final report (step 12), saved under `results/`:
 - `NearestCar` vs `MarginalCost`: average and p95 total time, max wait, re-requests;
 - sensitivity: tie tolerance (0 / 0.5 / 2 s), `lobby_share`, `parking_share`.
 
+The plan is `config/experiments.json` and is run with `python -m simulator experiment` (README). Runs are
+paired: every strategy gets the same requests for a given scenario and seed, and `summary.md` reports, besides
+mean ± std, in how many seeds `MarginalCost` beat `NearestCar`. The invariant checker runs on every run, and the
+command fails if any run has a violation. Results are committed in `results/experiments/` (not the per-run files).
+Status: all done. The tie-tolerance sensitivity was run by building the host three times (0 / 0.5 / 2 s,
+MarginalCost only); results and how to reproduce are in `results/experiments/tie_tolerance.md`. The result is
+not sensitive to it (mean change under 0.2 %), so the value stays 0.5 s.
+
 One sanity test is pass/fail: on a medium `up_peak` run, `MarginalCost` average total time must not be
 worse than `NearestCar`. If it is, something is wrong in the cost estimate.
 
