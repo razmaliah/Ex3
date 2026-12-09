@@ -15,7 +15,47 @@ the total time from the call until arrival at the destination. It has two parts:
 **Users**: the course staff and other teams (who use the contract formats and may run our allocator or checker),
 and the team itself (who runs experiments and reads the results).
 
-## 7.2 Functional requirements
+## 7.2 Use cases
+
+**Actors:** **Passenger** (calls a car with a destination; simulated in our runs) · **Operator** (the team or course
+staff: sets up and runs the simulator and experiments) · **Other team** (uses the class contract, and can check
+its own outputs with our checker) · **ESP32 board** (hardware that hosts the allocator).
+
+```mermaid
+flowchart LR
+    P([Passenger])
+    O([Operator])
+    T([Other team])
+    B([ESP32 board])
+    subgraph Sys["Smart elevator allocation system"]
+        UC1[UC-1 Call a car with a destination]
+        UC2[UC-2 Define a building]
+        UC3[UC-3 Generate traffic]
+        UC4[UC-4 Run a simulation]
+        UC5[UC-5 Check a run]
+        UC6[UC-6 Analyze and compare runs]
+        UC7[UC-7 Run experiments]
+        UC8[UC-8 Run the allocator on the board]
+    end
+    P --- UC1
+    O --- UC2 & UC3 & UC4 & UC6 & UC7 & UC8
+    T --- UC5
+    O --- UC5
+    UC8 --- B
+```
+
+| UC | Actor | Story | Requirements |
+|---|---|---|---|
+| UC-1 | Passenger | *As a passenger, I enter my destination when I call, so that I am told which car to take and arrive soon.* If the car arrives full, I call again. | FR-5, FR-6, FR-7, FR-8 |
+| UC-2 | Operator | *As an operator, I describe a building in the contract's JSON, so that every tool runs on the same building.* An invalid file is rejected with all its errors. | FR-1 |
+| UC-3 | Operator | *As an operator, I generate a request list for a traffic pattern and load, so that runs are realistic and repeatable.* | FR-2, FR-3 |
+| UC-4 | Operator | *As an operator, I run the building with an allocator (PC host or board), with or without the GUI, so that I get `output.csv`.* | FR-4, FR-9, FR-10, FR-12 |
+| UC-5 | Operator, Other team | *As a user of the contract, I check a run's output against the seven invariants, so that I know it is valid.* | FR-11 |
+| UC-6 | Operator | *As an operator, I compare the metrics of two runs, so that I can see which method is better.* | FR-13 |
+| UC-7 | Operator | *As an operator, I run a whole experiment plan with both methods on the same requests, so that I get the tables and charts for the report.* | FR-14 |
+| UC-8 | Operator, ESP32 board | *As an operator, I flash the allocator to the board and point the simulator at it over WiFi, so that the real hardware makes the decisions.* | FR-9, FR-15 |
+
+## 7.3 Functional requirements
 
 | ID | Requirement | Source | Implemented in | Verified by |
 |---|---|---|---|---|
@@ -35,7 +75,7 @@ and the team itself (who runs experiments and reads the results).
 | FR-14 | Run an experiment plan: every scenario and seed with both strategies on the same requests, check every run, and write tables and charts. | ToDo 8, 12; `docs/04_testing_strategy.md` §4.9 | `simulator/experiments.py`, `simulator/charts.py` | `simulator/tests/test_experiments.py` |
 | FR-15 | Run the allocator on an ESP32 board that the PC simulator reaches over WiFi. | ToDo 11 | `allocator/esp32/` | Manual board checks, `docs/04_testing_strategy.md` §4.10; `results/esp32/summary.md` |
 
-## 7.3 Non-functional requirements
+## 7.4 Non-functional requirements
 
 | ID | Requirement | Verified by | Status |
 |---|---|---|---|
@@ -50,7 +90,7 @@ and the team itself (who runs experiments and reads the results).
 | NFR-9 **Contract compliance** | All files and messages follow `CONTRACT.md` exactly (no extra keys); the contract is never changed. | `test_config.py::test_extra_key_rejected`, `test_requests_io.py::test_contract_example_reads`, `test_requests_io.py::test_to_message_matches_contract`, protocol tests | Met |
 | NFR-10 **Maintainability** | Every pull request runs both test suites and the end-to-end and regression tests in CI. | `.github/workflows/tests.yml` (jobs `python` and `cpp`) | Met |
 
-## 7.4 Constraints and assumptions
+## 7.5 Constraints and assumptions
 
 - **Online and final**: each request is assigned when it arrives, without knowledge of future requests, and the
   assignment cannot be changed (contract §10).
@@ -58,7 +98,7 @@ and the team itself (who runs experiments and reads the results).
 - **Model**: motion, doors and boarding follow the contract's model; 80 kg per person for the weight limit.
   The full list of constraints and assumptions is in `docs/01_problem_definition.md` §1.7 and §1.9.
 
-## 7.5 Out of scope
+## 7.6 Out of scope
 
 - Sensors and faults (vibration, door obstruction, load weighing, a car out of service); the simulator knows each
   car's exact state (`docs/06_results.md` §6.8).
@@ -67,7 +107,7 @@ and the team itself (who runs experiments and reads the results).
 - Re-assigning a passenger to another car after the reply (not allowed by the contract).
 - Controlling real elevator hardware.
 
-## 7.6 Traceability to the assignment's ToDo list
+## 7.7 Traceability to the assignment's ToDo list
 
 | # | ToDo item | Where |
 |---|---|---|
