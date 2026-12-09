@@ -38,9 +38,8 @@ flowchart LR
         UC8[UC-8 Run the allocator on the board]
     end
     P --- UC1
-    O --- UC2 & UC3 & UC4 & UC6 & UC7 & UC8
+    O --- UC2 & UC3 & UC4 & UC5 & UC6 & UC7 & UC8
     T --- UC5
-    O --- UC5
     UC8 --- B
 ```
 
