@@ -32,6 +32,8 @@ Deliverables (ToDo items from the assignment):
 - `docs/04_testing_strategy.md` – how everything is tested.
 - `docs/05_allocation_method.md` – the allocation algorithm (marginal cost) and the Nearest Car baseline.
 - `docs/06_results.md` – results and conclusions (step 12). Update it if experiments are re-run or the method changes.
+- `docs/07_requirements.md` – requirements (SRS), each traced to its code and tests. Update it when a requirement,
+  a module or a test it names changes.
 
 ## Tech stack (summary, details in docs/00_decisions.md)
 - Python: simulator, request generator, GUI (pygame + matplotlib).
